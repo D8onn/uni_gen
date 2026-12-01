@@ -90,6 +90,11 @@ export function toSearchParams(params) {
 	return new URLSearchParams(validateSimulationParams(params));
 }
 
+// `query` as a string with `:` and `,` left readable (as in `start=cells:10-20,33`); both load the same.
+export function readableQuery(query) {
+	return query.toString().replaceAll("%3A", ":").replaceAll("%2C", ",");
+}
+
 // The species overrides and habitat rates that `createPopulation` and `createHabitat` take for validated `params`.
 export function resolveRun(params) {
 	const species = { ...SPECIES_PRESETS[params.species], dispersalChance: params.dispersal };

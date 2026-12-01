@@ -21,7 +21,7 @@ function element(tag, { style, text, ...properties } = {}, children = []) {
 /**
  * `planet` is what `createPlanet` returns, and `urlLength(start)` the length of the URL Apply would write for that start value. `node` holds the rows;
  * `show(start)` puts a (validated) start value in the area, `read()` returns the drawn area as a canonical start value or undefined for random land,
- * and `clear()` empties it. The area is only a draft until the panel applies it. While the toggle is on, a drag paints land cells with a brush of 1 cell
+ * and `clear()` empties it. The area is only a draft until the panel applies it, and the overlay shows only while the toggle is on. While the toggle is on, a drag paints land cells with a brush of 1 cell
  * to 3 rings of neighbours (1 ring by default), and a drag begun with Shift held erases.
  */
 export function createStartAreaControl({ planet, urlLength }) {
@@ -59,7 +59,10 @@ export function createStartAreaControl({ planet, urlLength }) {
 		refresh();
 	}
 
-	toggle.addEventListener("change", () => planet.setPaintHandler(toggle.checked ? paint : null));
+	toggle.addEventListener("change", () => {
+		planet.setPaintHandler(toggle.checked ? paint : null);
+		planet.setStartAreaVisible(toggle.checked);
+	});
 	function clear() {
 		draft.set([]);
 		refresh();

@@ -95,8 +95,9 @@ export async function createPlanet({
 		onCellClick: clicks.onClick,
 		// Outlines and tints one cell as selected; null clears it.
 		setSelectedCell: selection.set,
-		// Overlays the cells in `cellIds` (ids off the globe are ignored) in a translucent colour without recolouring the views.
+		// Sets the cells in `cellIds` (ids off the globe are ignored) of the translucent overlay, which is drawn without recolouring the views but only while `setStartAreaVisible(true)`.
 		setStartArea: startArea.set,
+		setStartAreaVisible: startArea.setEnabled,
 		// While `handler` is set, orbiting and zooming are off, clicks select nothing, and a left-button drag calls `handler({ type: "down" | "move" | "up", cellId, shift })`
 		// (`cellId` is null off the globe; `shift` is the key as the drag began); null restores normal controls.
 		setPaintHandler: clicks.setPaintHandler,
@@ -190,7 +191,15 @@ function addStartArea(scene, { positions, cellVertexStart }) {
 	mesh.visible = false;
 	scene.add(mesh);
 	const cellCount = cellVertexStart.length - 1;
+	let enabled = false; // the overlay shows only while drawing, so the views stay readable over the area
+	function refresh() {
+		mesh.visible = enabled && geometry.index.count > 0;
+	}
 	return {
+		setEnabled(on) {
+			enabled = on;
+			refresh();
+		},
 		set(cellIds) {
 			const shown = [...cellIds].filter((id) => Number.isInteger(id) && id >= 0 && id < cellCount);
 			const index = new Uint32Array(shown.reduce((total, id) => total + cellVertexStart[id + 1] - cellVertexStart[id], 0));
@@ -199,7 +208,7 @@ function addStartArea(scene, { positions, cellVertexStart }) {
 				for (let vertex = cellVertexStart[id]; vertex < cellVertexStart[id + 1]; vertex++) index[next++] = vertex;
 			}
 			geometry.setIndex(new THREE.BufferAttribute(index, 1));
-			mesh.visible = index.length > 0;
+			refresh();
 		},
 	};
 }

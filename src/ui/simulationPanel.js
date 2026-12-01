@@ -13,6 +13,7 @@ import {
 	MAX_SPEED,
 	refillForSpecies,
 	SPECIES_NAMES,
+	readableQuery,
 	toSearchParams,
 	validateSimulationParams,
 } from "../utility/ecology/simulationParams.js";
@@ -50,7 +51,7 @@ function sum(values) {
  */
 export function createSimulationPanel({ client, params, planet, views }) {
 	const tracker = createApplyTracker(params);
-	let lastUrlQuery = toSearchParams(params).toString(); // the page loads with this URL, so it is not rewritten until it changes
+	let lastUrlQuery = readableQuery(toSearchParams(params)); // the page loads with this URL, so it is not rewritten until it changes
 	let shownSpecies = params.species; // the species whose defaults the advanced fields were last filled from
 	let running = false;
 	let stopRequestId = null; // the latest stop-condition request, whose rejection puts the applied condition back in the row
@@ -98,7 +99,7 @@ export function createSimulationPanel({ client, params, planet, views }) {
 		urlLength(start) {
 			const query = toSearchParams(tracker.applied());
 			query.set("start", start);
-			return `${window.location.pathname}?${query}`.length;
+			return `${window.location.pathname}?${readableQuery(query)}`.length;
 		},
 	});
 
@@ -197,11 +198,11 @@ export function createSimulationPanel({ client, params, planet, views }) {
 		syncStopInput();
 	}
 
-	function showParams(values) {
+	function showParams(values, { drawStart = true } = {}) {
 		for (const [name, input] of Object.entries(inputs)) input.value = values[name];
 		showAdvanced(effectiveSettings(values));
 		showStop(values);
-		startArea.show(values.start);
+		if (drawStart) startArea.show(values.start);
 		shownSpecies = values.species;
 	}
 
@@ -229,7 +230,7 @@ export function createSimulationPanel({ client, params, planet, views }) {
 	}
 
 	function updateUrl(values) {
-		const query = toSearchParams(values).toString();
+		const query = readableQuery(toSearchParams(values));
 		if (query === lastUrlQuery) return;
 		lastUrlQuery = query;
 		window.history.replaceState(null, "", `${window.location.pathname}?${query}`);
@@ -250,7 +251,7 @@ export function createSimulationPanel({ client, params, planet, views }) {
 			const next = readParams();
 			if (next.seed !== tracker.applied().seed) {
 				const { start: _start, ...forNewWorld } = next; // an area names cells of the old globe
-				window.location.assign(`${window.location.pathname}?${toSearchParams(forNewWorld)}`);
+				window.location.assign(`${window.location.pathname}?${readableQuery(toSearchParams(forNewWorld))}`);
 				return;
 			}
 			client.configure(next, tracker.apply(next));
@@ -313,10 +314,15 @@ export function createSimulationPanel({ client, params, planet, views }) {
 
 	showLegend(getViewLegend(viewSelect.value));
 	showViewHelp(viewSelect.value);
-	showParams(tracker.applied());
+	showParams(tracker.applied(), { drawStart: false }); // the URL's area is drawn once the worker has accepted it (it may name water)
+	let startDrawn = false;
 	client.subscribe((event) => {
 		if (event.type === "snapshot") {
 			if (tracker.snapshot(event)) message.textContent = "";
+			if (!startDrawn) {
+				startDrawn = true;
+				startArea.show(tracker.applied().start);
+			}
 			updateUrl(tracker.applied());
 			render(event);
 		} else {
