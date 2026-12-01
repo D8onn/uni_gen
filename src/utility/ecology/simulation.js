@@ -10,6 +10,7 @@ import {
 	getPopulationSummary,
 	stepPopulation,
 } from "./population.js";
+import { createHistory, HISTORY_INTERVAL, historyIncrement, recordSample } from "./runHistory.js";
 import { worldFromSimulationInput } from "./simulationInput.js";
 import { resolveRun, validateSimulationParams } from "./simulationParams.js";
 import { assertStopSettable, STOP_REASON, stopHolds, validateStopCondition } from "./stopCondition.js";
@@ -29,7 +30,10 @@ export function createSimulation() {
 		const habitat = createHabitat(world, run.rates);
 		const population = createPopulation(world, { seed: params.seed, initialCount: params.founders, species: run.species });
 		// `spent` marks a stop condition that has fired; `stopped` is why the last step stopped, or null.
-		return { params, habitat, population, regions: getDispersalRegions(population, habitat), extinctTick: null, spent: false, stopped: null }; // regions never change once the world is fixed
+		const regions = getDispersalRegions(population, habitat); // regions never change once the world is fixed
+		const history = createHistory();
+		recordSample(history, population, regions.regionOfCell);
+		return { params, habitat, population, regions, history, extinctTick: null, spent: false, stopped: null };
 	}
 
 	function progress({ population }) {
@@ -59,13 +63,14 @@ export function createSimulation() {
 		step(ticks = 1) {
 			const current = requireState();
 			if (!Number.isInteger(ticks) || ticks < 0) throw new RangeError("ticks must be a non-negative integer.");
-			const { params, habitat, population } = current;
+			const { params, habitat, population, regions, history } = current;
 			const stop = params.stop ?? "none";
 			current.stopped = null;
 			for (let tick = 0; tick < ticks; tick++) {
 				const armed = !current.spent && stop !== "none";
 				const before = armed && stopHolds(stop, params.stopAt, progress(current));
 				stepPopulation(population, habitat, 1);
+				if (population.tick % HISTORY_INTERVAL === 0) recordSample(history, population, regions.regionOfCell);
 				if (current.extinctTick === null && params.founders > 0 && population.organisms.length === 0) current.extinctTick = population.tick;
 				if (armed && !before && stopHolds(stop, params.stopAt, progress(current))) {
 					current.spent = true;
@@ -89,6 +94,10 @@ export function createSimulation() {
 		inspectCell(cellId) {
 			const { habitat, population } = requireState();
 			return { cellId, tick: population.tick, ...getCellHabitat(habitat, cellId), organisms: getCellOrganisms(population, cellId) };
+		},
+		// The history samples from index `start` on, as `{ start, columns }` (see `historyIncrement`); a run records tick 0 and then every `HISTORY_INTERVAL` ticks, so it starts with one sample.
+		historySince(start = 0) {
+			return historyIncrement(requireState().history, start);
 		},
 		// Plain data safe to post to the main thread; `cells` holds one entry per cell id and is a fresh copy each call.
 		snapshot() {
