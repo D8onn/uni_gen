@@ -63,7 +63,8 @@ export async function createPlanet({
 	const trees = addTrees(scene, meshData, gltf.scene);
 	const markers = addMarkers(scene, globe);
 	const selection = addSelection(scene, globe, cellMesh);
-	const clicks = addCellClicks({ renderer, camera, terrain: surface.mesh, cellVertexStart: cellMesh.cellVertexStart });
+	const startArea = addStartArea(scene, cellMesh);
+	const clicks = addCellClicks({ renderer, camera, controls, terrain: surface.mesh, cellVertexStart: cellMesh.cellVertexStart });
 	surface.setCellColors(computeCellColors("biome", { world: globe }));
 
 	addLighting(scene, camera);
@@ -94,6 +95,11 @@ export async function createPlanet({
 		onCellClick: clicks.onClick,
 		// Outlines and tints one cell as selected; null clears it.
 		setSelectedCell: selection.set,
+		// Overlays the cells in `cellIds` (ids off the globe are ignored) in a translucent colour without recolouring the views.
+		setStartArea: startArea.set,
+		// While `handler` is set, orbiting and zooming are off, clicks select nothing, and a left-button drag calls `handler({ type: "down" | "move" | "up", cellId, shift })`
+		// (`cellId` is null off the globe; `shift` is the key as the drag began); null restores normal controls.
+		setPaintHandler: clicks.setPaintHandler,
 	};
 }
 
@@ -171,25 +177,86 @@ function addSelection(scene, globe, { positions, cellVertexStart }) {
 	};
 }
 
-// Reports which cell a click on the terrain lands on, using the cell mesh's vertex ranges to name the triangle's cell.
-function addCellClicks({ renderer, camera, terrain, cellVertexStart }) {
+const START_AREA_LIFT = 1.002; // the start-area overlay floats between the surface and the selection's tint
+
+// A translucent overlay on the start-area cells; the cell mesh is lifted once and an index buffer picks the cells shown.
+function addStartArea(scene, { positions, cellVertexStart }) {
+	const geometry = new THREE.BufferGeometry();
+	geometry.setAttribute("position", new THREE.BufferAttribute(positions.map((value) => value * START_AREA_LIFT), 3));
+	geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(0), 1));
+	const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: 0xb45cff, transparent: true, opacity: 0.5, depthWrite: false }));
+	mesh.renderOrder = 2;
+	mesh.frustumCulled = false;
+	mesh.visible = false;
+	scene.add(mesh);
+	const cellCount = cellVertexStart.length - 1;
+	return {
+		set(cellIds) {
+			const shown = [...cellIds].filter((id) => Number.isInteger(id) && id >= 0 && id < cellCount);
+			const index = new Uint32Array(shown.reduce((total, id) => total + cellVertexStart[id + 1] - cellVertexStart[id], 0));
+			let next = 0;
+			for (const id of shown) {
+				for (let vertex = cellVertexStart[id]; vertex < cellVertexStart[id + 1]; vertex++) index[next++] = vertex;
+			}
+			geometry.setIndex(new THREE.BufferAttribute(index, 1));
+			mesh.visible = index.length > 0;
+		},
+	};
+}
+
+// Reports which cell a click on the terrain lands on, using the cell mesh's vertex ranges to name the triangle's cell; in paint mode, reports each drag instead.
+function addCellClicks({ renderer, camera, controls, terrain, cellVertexStart }) {
 	const canvas = renderer.domElement;
 	const raycaster = new THREE.Raycaster();
 	const pointer = new THREE.Vector2();
 	const detector = createClickDetector();
 	const listeners = new Set();
-	canvas.addEventListener("pointerdown", (event) => detector.down({ x: event.clientX, y: event.clientY, button: event.button }));
-	canvas.addEventListener("pointercancel", () => detector.cancel());
-	canvas.addEventListener("pointerup", (event) => {
-		if (!detector.up({ x: event.clientX, y: event.clientY, button: event.button })) return;
+	let paint = null; // the handler while drawing
+	let dragging = false;
+	let shift = false; // Shift as the drag began
+	function cellAt(event) {
 		const bounds = canvas.getBoundingClientRect();
 		pointer.set(((event.clientX - bounds.left) / bounds.width) * 2 - 1, -((event.clientY - bounds.top) / bounds.height) * 2 + 1);
 		raycaster.setFromCamera(pointer, camera);
 		const [hit] = raycaster.intersectObject(terrain, false);
-		const cellId = hit ? getCellOfTriangle(cellVertexStart, hit.faceIndex) : null;
+		return hit ? getCellOfTriangle(cellVertexStart, hit.faceIndex) : null;
+	}
+	function finishDrag(event) {
+		if (!dragging) return;
+		dragging = false;
+		paint?.({ type: "up", cellId: cellAt(event), shift });
+	}
+	canvas.addEventListener("pointerdown", (event) => {
+		if (paint !== null) {
+			if (event.button !== 0) return;
+			dragging = true;
+			shift = event.shiftKey;
+			canvas.setPointerCapture(event.pointerId);
+			paint({ type: "down", cellId: cellAt(event), shift });
+			return;
+		}
+		detector.down({ x: event.clientX, y: event.clientY, button: event.button });
+	});
+	canvas.addEventListener("pointermove", (event) => {
+		if (dragging) paint?.({ type: "move", cellId: cellAt(event), shift });
+	});
+	canvas.addEventListener("pointercancel", (event) => {
+		detector.cancel();
+		finishDrag(event);
+	});
+	canvas.addEventListener("pointerup", (event) => {
+		if (dragging) return finishDrag(event);
+		if (paint !== null || !detector.up({ x: event.clientX, y: event.clientY, button: event.button })) return;
+		const cellId = cellAt(event);
 		for (const listener of listeners) listener(cellId);
 	});
 	return {
+		setPaintHandler(handler) {
+			paint = handler;
+			dragging = false;
+			controls.enabled = handler === null;
+			detector.cancel();
+		},
 		onClick(listener) {
 			listeners.add(listener);
 			return () => listeners.delete(listener);
