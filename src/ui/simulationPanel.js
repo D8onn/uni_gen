@@ -1,6 +1,7 @@
 // Control panel for the browser simulation: settings that mirror the URL, playback buttons, and live statistics.
 import { DIVERGENCE_HELP, groupLines } from "./groupLines.js";
 import { createApplyTracker } from "./applyTracker.js";
+import { createHistoryCharts } from "./historyCharts.js";
 import { createDisclosure, createHelpDisclosure } from "./helpDisclosure.js";
 import { LIMIT_KINDS } from "../utility/ecology/habitat.js";
 import { getViewLegend } from "../utility/planet/cellViews.js";
@@ -98,6 +99,7 @@ export function createSimulationPanel({ client, params, views }) {
 	const rows = (...buttons) => element("div", { style: "display: flex; gap: 6px; margin-bottom: 6px;" }, buttons);
 	const message = element("div", { role: "alert", style: "color: #ff9c8f; min-height: 1.4em; margin-bottom: 4px;" });
 	const stats = element("pre", { style: "margin: 0; font: inherit; white-space: pre-wrap;" });
+	const historyCharts = createHistoryCharts();
 
 	const viewSelect = element("select", { style: INPUT_STYLE }, views.list.map(({ id, label }) => element("option", { value: id, text: label })));
 	const legend = element("div", { style: "min-height: 36px; margin-bottom: 8px;" });
@@ -158,6 +160,7 @@ export function createSimulationPanel({ client, params, views }) {
 		rows(playButton, stepButton),
 		applyBar,
 		stats,
+		historyCharts.node,
 		createHelpDisclosure({ summary: "Divergence T/M", text: DIVERGENCE_HELP }).node,
 	]);
 	const panel = element("section", { style: PANEL_STYLE }, [
@@ -302,6 +305,7 @@ export function createSimulationPanel({ client, params, views }) {
 		if (event.type === "snapshot") {
 			if (tracker.snapshot(event)) message.textContent = "";
 			updateUrl(tracker.applied());
+			historyCharts.update(event.history);
 			render(event);
 		} else {
 			// The worker rejected the pending Apply, so it keeps the applied settings and so do the inputs.
