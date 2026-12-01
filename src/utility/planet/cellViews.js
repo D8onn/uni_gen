@@ -11,7 +11,7 @@ const NONE_TO_CROWDED = [0x1c2733, 0x7a4fc4, 0xe0508a, 0xffd166];
 const EMPTY_CELL = 0x1c2733; // empty cells, and cells in no region, are drawn as a dark neutral
 const EMPTY_LAND_SHADE = 0.5; // with Show empty land, an empty land cell is its region's colour at this brightness
 
-// `source` names where the values come from: `conditions` never change; `cells` come from the simulation's snapshots.
+// `source` names where the values come from: `conditions` are the habitat's, and `live` ones (temperature and light, which follow the seasons) come from each snapshot; `cells` come from the simulation's snapshots.
 // `key` is the field to read when it differs from the id, and `scale(raw, maxPerCell)` turns it into a 0-1 value.
 // `occupiedOnly` draws cells without organisms as the neutral colour, and `categorical` colours by an integer id instead of a ramp.
 // `emptyLandOption` lets the `showEmptyLand` option dim empty land in its region's colour, and `help` explains the view in the panel.
@@ -21,10 +21,11 @@ export const CELL_VIEWS = [
 		id: "temperature",
 		label: "Temperature",
 		source: "conditions",
+		live: true,
 		ramp: COLD_TO_HOT,
 		low: "0 cold",
 		high: "1 hot",
-		help: "Each cell's temperature from its latitude and elevation, a unitless 0 (cold) to 1 (hot). It does not change during a run.",
+		help: "Each cell's temperature from its latitude and elevation, a unitless 0 (cold) to 1 (hot). It follows the seasons: with an axial tilt, each hemisphere warms and cools through the year, half a year apart.",
 	},
 	{
 		id: "moisture",
@@ -39,10 +40,11 @@ export const CELL_VIEWS = [
 		id: "light",
 		label: "Light",
 		source: "conditions",
+		live: true,
 		ramp: DARK_TO_BRIGHT,
 		low: "0 dark",
 		high: "1 bright",
-		help: "Each cell's light from its latitude, a unitless 0 (dark) to 1 (bright). It does not change during a run.",
+		help: "Each cell's daily mean light from its latitude, a unitless 0 (dark) to 1 (bright). With an axial tilt, the summer hemisphere brightens and the winter one darkens through the year.",
 	},
 	{
 		id: "waterFill",
@@ -138,7 +140,8 @@ export function getCellView(viewId) {
 
 // True for views whose values change as the simulation runs.
 export function isLiveView(viewId) {
-	return getCellView(viewId).source === "cells";
+	const view = getCellView(viewId);
+	return view.source === "cells" || view.live === true;
 }
 
 const toCssHex = (hex) => `#${hex.toString(16).padStart(6, "0")}`;
@@ -158,7 +161,7 @@ export function getViewLegend(viewId) {
 }
 
 /**
- * Returns three sRGB floats (0-1) per cell id for a view. `conditions` is a habitat's `conditions`,
+ * Returns three sRGB floats (0-1) per cell id for a view. `conditions` is a habitat's `conditions` (a snapshot's `conditions` for the live views),
  * `cells` is a snapshot's per-cell arrays, and `maxPerCell` its organism limit per cell; each is only
  * needed by the views that read it. Views that colour only occupied cells also need `cells.count`. `showEmptyLand`
  * colours empty land cells by their region, dimmed, in a view with `emptyLandOption`; water stays neutral.

@@ -1,4 +1,5 @@
 // Per-cell habitat conditions and resource stocks, kept apart from the generated world; see the README.
+import { DEFAULT_SEASON, getSeasonalConditions, TICKS_PER_DAY } from "./seasons.js";
 
 export const RESOURCES = ["water", "nutrients"];
 export const DEFAULT_RESOURCE_RATES = {
@@ -11,8 +12,14 @@ export const LIMIT_KINDS = {
 	fraction: { min: 0, max: 1 },
 	nonNegative: { min: 0, max: Infinity },
 	count: { min: 1, max: Infinity, integer: true },
+	degrees: { min: 0, max: 90 },
 };
-const LIMIT_DESCRIPTIONS = { fraction: "be a number from 0 to 1", nonNegative: "be a non-negative number", count: "be a positive integer" };
+const LIMIT_DESCRIPTIONS = {
+	fraction: "be a number from 0 to 1",
+	nonNegative: "be a non-negative number",
+	count: "be a positive integer",
+	degrees: "be a number from 0 to 90 degrees",
+};
 
 export function isWithinLimit(kind, value) {
 	const { min, max, integer } = LIMIT_KINDS[kind];
@@ -41,6 +48,16 @@ function resolveRates(rates) {
 	);
 }
 
+function resolveSeason(season) {
+	for (const name of Object.keys(season)) {
+		if (!(name in DEFAULT_SEASON)) throw new RangeError(`Unknown season setting: ${name}.`);
+	}
+	const resolved = { ...DEFAULT_SEASON, ...season };
+	if (!isWithinLimit("degrees", resolved.axialTilt)) throw new RangeError(`axialTilt must ${describeLimit("degrees")}.`);
+	if (!isWithinLimit("count", resolved.yearDays)) throw new RangeError(`yearDays must ${describeLimit("count")}.`);
+	return resolved;
+}
+
 function checkCellId(habitat, cellId) {
 	if (!Number.isInteger(cellId) || cellId < 0 || cellId >= habitat.neighbors.length) {
 		throw new RangeError(`Unknown cell id: ${cellId}.`);
@@ -52,7 +69,9 @@ function checkResource(resource) {
 }
 
 // Cells need latitude, temperature, moisture, and neighbors; the world itself is not modified.
-export function createHabitat(world, rates = {}) {
+// `season` is `{ axialTilt, yearDays }` (see DEFAULT_SEASON); with no tilt the conditions never change.
+export function createHabitat(world, rates = {}, season = {}) {
+	const { axialTilt, yearDays } = resolveSeason(season);
 	const { cells } = world;
 	const temperature = cells.map((cell) => cell.temperature);
 	const moisture = cells.map((cell) => cell.moisture);
@@ -66,6 +85,11 @@ export function createHabitat(world, rates = {}) {
 		resources: { water: [...capacity.water], nutrients: [...capacity.nutrients] },
 		rates: resolveRates(rates),
 		neighbors: cells.map((cell) => [...cell.neighbors]),
+		// The state the conditions are recomputed from each day, or null when there is no tilt.
+		season:
+			axialTilt === 0
+				? null
+				: { axialTilt, yearDays, tick: 0, latitude: cells.map((cell) => cell.latitude), baseTemperature: [...temperature] },
 	};
 }
 
@@ -122,12 +146,21 @@ export function getResourceFill(habitat, resource) {
 	return Float32Array.from(resources[resource], (stock, id) => (capacity[resource][id] > 0 ? stock / capacity[resource][id] : 0));
 }
 
+// Moves the clock on one tick; light and temperature change only when a new day starts.
+function advanceSeason(habitat) {
+	const { season } = habitat;
+	if (!season) return;
+	season.tick += 1;
+	if (season.tick % TICKS_PER_DAY === 0) Object.assign(habitat.conditions, getSeasonalConditions(season, season, season.tick));
+}
+
 export function stepHabitat(habitat, ticks = 1) {
 	if (!Number.isInteger(ticks) || ticks < 0) {
 		throw new RangeError("ticks must be a non-negative integer.");
 	}
 	for (let tick = 0; tick < ticks; tick++) {
 		for (const resource of RESOURCES) stepResource(habitat, resource);
+		advanceSeason(habitat);
 	}
 	return habitat;
 }

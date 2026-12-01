@@ -37,7 +37,7 @@ test("the views are the biome view plus each habitat field, with a legend for ev
 		assert.match(legend.low, /^0 /);
 		assert.match(legend.high, /^1 /);
 	}
-	assert.deepEqual(CELL_VIEWS.filter(({ id }) => isLiveView(id)).map(({ id }) => id), ["waterFill", "nutrientFill", "density", "temperatureOptimum", "moistureOptimum", "region"]);
+	assert.deepEqual(CELL_VIEWS.filter(({ id }) => isLiveView(id)).map(({ id }) => id), ["temperature", "light", "waterFill", "nutrientFill", "density", "temperatureOptimum", "moistureOptimum", "region"]);
 	assert.throws(() => getViewLegend("humidity"), RangeError);
 	assert.throws(() => computeCellColors("humidity", { world }), RangeError);
 });
