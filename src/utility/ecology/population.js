@@ -108,17 +108,31 @@ function organismRandom(seed, tick, id) {
 	return createSeededRandom(mix32(mix32(mix32(seed) ^ tick) ^ id));
 }
 
-// Places `initialCount` organisms on seeded random land cells (biome other than "Water").
-export function createPopulation(world, { seed = 1, initialCount = 0, species = {} } = {}) {
+// The land cell ids founders may start on, ascending: all land, or the `placement` cells once they are checked to be on the globe and on land.
+function startCells(world, habitable, placement) {
+	if (placement === undefined) return world.cells.filter((cell) => habitable[cell.id]).map((cell) => cell.id);
+	const ids = [...new Set(placement)].sort((a, b) => a - b);
+	for (const id of ids) {
+		if (!Number.isInteger(id) || id < 0 || id >= world.cells.length) {
+			throw new RangeError(`Start cell ${id} is not on the globe (cells 0 to ${world.cells.length - 1}).`);
+		}
+		if (!habitable[id]) throw new RangeError(`Start cell ${id} is water; founders can only start on land.`);
+	}
+	return ids;
+}
+
+// Places `initialCount` organisms on seeded random land cells (biome other than "Water"), or, with `placement` (an array of cell ids), only on those land cells.
+export function createPopulation(world, { seed = 1, initialCount = 0, species = {}, placement } = {}) {
 	if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) {
 		throw new RangeError("seed must be an unsigned 32-bit integer.");
 	}
 	const resolved = resolveSpecies(species);
 	const habitable = world.cells.map((cell) => cell.biome !== "Water");
-	const landCellIds = world.cells.filter((cell) => habitable[cell.id]).map((cell) => cell.id);
+	const landCellIds = startCells(world, habitable, placement);
 	const room = Math.min(resolved.maxOrganisms, landCellIds.length * resolved.maxPerCell);
 	if (!Number.isInteger(initialCount) || initialCount < 0 || initialCount > room) {
-		throw new RangeError(`initialCount must be an integer from 0 to ${room}.`);
+		const area = placement === undefined ? "" : ` (the start area has ${landCellIds.length} cells of at most ${resolved.maxPerCell}; draw a larger area or lower the founders)`;
+		throw new RangeError(`initialCount must be an integer from 0 to ${room}${area}.`);
 	}
 	const random = createSeededRandom(seed);
 	const cellCounts = new Map();
