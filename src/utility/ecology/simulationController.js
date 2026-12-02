@@ -1,4 +1,5 @@
 // Message handling and pacing for the simulation worker; the worker file only forwards messages here.
+import { runFileName } from "./runFile.js";
 import { createSimulation } from "./simulation.js";
 import { MAX_SPEED } from "./simulationParams.js";
 
@@ -9,10 +10,12 @@ const RATE_WINDOW_MS = 1000;
 
 /**
  * Handles `world` {input}, `configure` {params, requestId}, `reset`, `play`, `pause`, `step` {ticks}, `speed` {ticksPerSecond},
- * `stopWhen` {stop, stopAt, requestId} (changes the stop condition without restarting), and `inspect` {cellId} (a cell id, or null to stop) messages.
+ * `stopWhen` {stop, stopAt, requestId} (changes the stop condition without restarting), `save`, `load` {text, requestId}, and `inspect` {cellId} (a cell id, or null to stop) messages.
+ * `save` is answered with a `run` {text, fileName} message: the run's state as the saved-run file (see `runFile.js`). `load` replaces the run with the file's, paused, with the file's settings and tick and the history it holds (the next snapshot has `start` 0);
+ * a file that is malformed, of another version, or for another seed or world is answered with an `error` that carries the `requestId`, and the run goes on as it was.
  * Every outcome is posted back as `snapshot` {params, appliedRequest, running, ticksPerSecond, stopped, extinctTick, summary, maxPerCell, groups, history, conditions, cells} or `error` {message, requestId};  `groups` is `{ regions, occupied, divergence }` (see `getGroupDivergence`); `conditions` holds the seasonal `temperature` and `light` of every cell and `cells` the other per-cell typed arrays, all indexed by cell id.
  * `stopped` is `{ reason, tick }` when the last step ended on the stop condition (playback then pauses), else null; `extinctTick` is the tick the count first reached 0, or null.
- * `appliedRequest` is the running configure's `requestId`, an error's `requestId` that of the configure or stopWhen it rejects (else null); a rejected configure leaves the run as it was.
+ * `appliedRequest` is the running configure's `requestId`, an error's `requestId` that of the configure, stopWhen, or load it rejects (else null); a rejected configure leaves the run as it was.
  * `history` is `{ start, columns }`, the run's history samples (see `runHistory.js`) from index `start` on that earlier snapshots did not carry; a configure the worker accepts, a reset, or a new world starts the history over, so the next snapshot has `start` 0.
  * While a cell is being inspected, each snapshot is followed by a `cell` message with that cell's habitat and organisms (`inspectCell`).
  * `post(message, transferList)` receives the buffers to transfer. `now`, `schedule`, and `cancel` are injectable so tests can drive the clock.
@@ -160,6 +163,20 @@ export function createSimulationController({
 			requireConfigured();
 			simulation.setStop(kind, stopAt);
 		},
+		save() {
+			requireConfigured();
+			const file = simulation.exportRun();
+			file.params = { ...file.params, speed }; // the speed can change without a configure
+			post({ type: "run", text: JSON.stringify(file), fileName: runFileName(file) });
+		},
+		load({ text, requestId = null }) {
+			const params = simulation.importRun(text); // a rejected file throws here, before anything else changes
+			sentSamples = 0;
+			stop();
+			configured = true;
+			speed = params.speed;
+			appliedRequest = requestId;
+		},
 	};
 
 	return {
@@ -169,7 +186,7 @@ export function createSimulationController({
 				if (handler === null) throw new RangeError(`Unknown message type: ${message?.type}.`);
 				handler(message);
 			} catch (error) {
-				post({ type: "error", message: error.message, requestId: message?.type === "configure" || message?.type === "stopWhen" ? (message.requestId ?? null) : null });
+				post({ type: "error", message: error.message, requestId: ["configure", "stopWhen", "load"].includes(message?.type) ? (message.requestId ?? null) : null });
 			}
 			if (configured) postSnapshot();
 		},

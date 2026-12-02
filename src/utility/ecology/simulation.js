@@ -11,6 +11,7 @@ import {
 	stepPopulation,
 } from "./population.js";
 import { createHistory, HISTORY_INTERVAL, historyIncrement, recordSample } from "./runHistory.js";
+import { createRunFile, fingerprintWorld, parseRunFile, restoreHabitat, restorePopulation, validateHistory, validateStopState } from "./runFile.js";
 import { worldFromSimulationInput } from "./simulationInput.js";
 import { resolveRun, validateSimulationParams } from "./simulationParams.js";
 import { startCellIds } from "./startArea.js";
@@ -21,16 +22,23 @@ export { SPECIES_PRESETS } from "./simulationParams.js";
 // `speed` in the params only paces the worker; it never affects the simulation itself.
 export function createSimulation() {
 	let world = null;
+	let worldFingerprint = null;
 	let state = null;
 
-	// Returns a new state for the caller to install, so invalid params leave the simulation unchanged.
-	function build(params) {
+	// A habitat and a population of `founders` at tick 0 for validated `params`.
+	function create(params, founders) {
 		if (world === null) throw new Error("No world has been loaded.");
 		if (params.seed !== world.seed) throw new RangeError(`The loaded world has seed ${world.seed}, not ${params.seed}.`);
 		const run = resolveRun(params);
 		const habitat = createHabitat(world, run.rates, run.season);
 		const placement = startCellIds(params.start, world.cells.length) ?? undefined;
-		const population = createPopulation(world, { seed: params.seed, initialCount: params.founders, species: run.species, placement });
+		const population = createPopulation(world, { seed: params.seed, initialCount: founders, species: run.species, placement });
+		return { habitat, population };
+	}
+
+	// Returns a new state for the caller to install, so invalid params leave the simulation unchanged.
+	function build(params) {
+		const { habitat, population } = create(params, params.founders);
 		// `spent` marks a stop condition that has fired; `stopped` is why the last step stopped, or null.
 		const regions = getDispersalRegions(population, habitat); // regions never change once the world is fixed
 		const history = createHistory();
@@ -51,6 +59,7 @@ export function createSimulation() {
 		// Loads the world (see `extractSimulationInput`) and discards any running simulation.
 		setWorld(input) {
 			world = worldFromSimulationInput(input);
+			worldFingerprint = fingerprintWorld(world);
 			state = null;
 		},
 		// Starts a new simulation at tick 0 on the loaded world; the params' seed must be the world's seed.
@@ -81,6 +90,23 @@ export function createSimulation() {
 				}
 			}
 			return null;
+		},
+		// The run's state as the saved-run file's object (see `createRunFile`), without touching the run.
+		exportRun() {
+			const { params, habitat, population, history, spent, extinctTick } = requireState();
+			return createRunFile({ params, worldFingerprint, population, habitat, spent, extinctTick, history });
+		},
+		// Replaces the run with the one in a saved-run file's text and returns its settings; a file that is malformed, of another version, or for another seed or world throws a RangeError and leaves the run as it was.
+		importRun(text) {
+			if (world === null) throw new Error("No world has been loaded.");
+			const file = parseRunFile(text, { seed: world.seed, worldFingerprint });
+			const { habitat, population } = create(file.params, 0); // the founders are replaced by the file's organisms
+			restoreHabitat(habitat, file.habitat, file.tick);
+			restorePopulation(population, file.population, file.tick);
+			const history = validateHistory(file.history, file.tick);
+			const { spent, extinctTick } = validateStopState(file.stop, file.tick);
+			state = { params: file.params, habitat, population, regions: getDispersalRegions(population, habitat), history, extinctTick, spent, stopped: null };
+			return { ...file.params };
 		},
 		// Replaces the stop condition without restarting; throws a RangeError if it is invalid, already holds, or names a tick already reached.
 		setStop(stop, stopAt) {
