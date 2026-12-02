@@ -1,6 +1,7 @@
 // Control panel for the browser simulation: settings that mirror the URL, playback buttons, and live statistics.
 import { DIVERGENCE_HELP, groupLines } from "./groupLines.js";
 import { createApplyTracker } from "./applyTracker.js";
+import { download } from "./download.js";
 import { createHistoryCharts } from "./historyCharts.js";
 import { createDisclosure, createHelpDisclosure } from "./helpDisclosure.js";
 import { createStartAreaControl } from "./startAreaControl.js";
@@ -47,6 +48,8 @@ function sum(values) {
  * is a view controller (`list` of views; `select(id)` applies one and returns its legend; `setShowEmptyLand` sets the region view's option; the organism markers
  * can be shown or hidden, and their size is reported through `onMarkers`).
  * `planet` is the globe, where the start area is drawn (see `createStartAreaControl`); the drawn area is a draft until Apply, which writes it to the URL as `start`, and Reset or a rejected Apply put the applied area back.
+ * **Copy link** copies the page's address, which Apply writes. **Save run** downloads the run's state as a file (see `runFile.js`), and **Load run** restores one: the run continues from the file's tick, paused,
+ * and the panel and URL take the file's settings as an Apply does. A file the worker rejects (another version, seed, or world, or malformed) shows its error and changes nothing.
  * Apply restarts the simulation with the entered settings, which count as applied once the worker reports running them; changing the seed reloads the page
  * because the globe is built for one seed. Reset restarts with the last applied settings, or with an Apply still in flight, which the worker runs first.
  */
@@ -55,6 +58,7 @@ export function createSimulationPanel({ client, params, planet, views }) {
 	let lastUrlQuery = readableQuery(toSearchParams(params)); // the page loads with this URL, so it is not rewritten until it changes
 	let shownSpecies = params.species; // the species whose defaults the advanced fields were last filled from
 	let running = false;
+	let loadRequestId = null; // the Load whose file the worker has not yet reported running
 	let stopRequestId = null; // the latest stop-condition request, whose rejection puts the applied condition back in the row
 
 	const inputs = {
@@ -108,6 +112,11 @@ export function createSimulationPanel({ client, params, planet, views }) {
 	const stepButton = element("button", { type: "button", text: "Step", style: BUTTON_STYLE });
 	const resetButton = element("button", { type: "button", text: "Reset", style: BUTTON_STYLE });
 	const applyButton = element("button", { type: "submit", text: "Apply", style: BUTTON_STYLE });
+	const fileButton = (text) => element("button", { type: "button", text, style: "flex: 1 1 auto; font: inherit; cursor: pointer; white-space: nowrap;" }); // the row wraps to a second line instead of breaking a label
+	const copyButton = fileButton("Copy link");
+	const saveButton = fileButton("Save run");
+	const loadButton = fileButton("Load run");
+	const loadInput = element("input", { type: "file", accept: ".json,application/json", title: "Run file", style: "display: none;" });
 	const rows = (...buttons) => element("div", { style: "display: flex; gap: 6px; margin-bottom: 6px;" }, buttons);
 	const message = element("div", { role: "alert", style: "color: #ff9c8f; min-height: 1.4em; margin-bottom: 4px;" });
 	const stats = element("pre", { style: "margin: 0; font: inherit; white-space: pre-wrap;" });
@@ -171,6 +180,7 @@ export function createSimulationPanel({ client, params, planet, views }) {
 		stopRow,
 		startArea.node,
 		rows(playButton, stepButton),
+		element("div", { style: "display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px;" }, [copyButton, saveButton, loadButton, loadInput]),
 		applyBar,
 		stats,
 		historyCharts.node,
@@ -274,6 +284,35 @@ export function createSimulationPanel({ client, params, planet, views }) {
 	});
 	playButton.addEventListener("click", () => (running ? client.pause() : client.play()));
 	stepButton.addEventListener("click", () => client.step(1));
+	copyButton.addEventListener("click", async () => {
+		message.textContent = "";
+		try {
+			if (!navigator.clipboard) throw new Error("the clipboard is not available on this page");
+			await navigator.clipboard.writeText(window.location.href);
+			copyButton.textContent = "Copied";
+			setTimeout(() => (copyButton.textContent = "Copy link"), 1500);
+		} catch (error) {
+			message.textContent = `Could not copy the link: ${error.message}.`;
+		}
+	});
+	saveButton.addEventListener("click", () => {
+		message.textContent = "";
+		client.saveRun();
+	});
+	loadButton.addEventListener("click", () => loadInput.click());
+	loadInput.addEventListener("change", async () => {
+		const [file] = loadInput.files;
+		loadInput.value = ""; // so the same file can be loaded again
+		if (file === undefined) return;
+		message.textContent = "";
+		try {
+			const text = await file.text();
+			loadRequestId = tracker.nextRequestId();
+			client.loadRun(text, loadRequestId);
+		} catch (error) {
+			message.textContent = `Could not read the file: ${error.message}.`;
+		}
+	});
 	// A stop-condition change applies at once without a restart; the row keeps what was typed unless the worker rejects it.
 	function sendStop() {
 		const { stop, stopAt } = readStop();
@@ -320,8 +359,17 @@ export function createSimulationPanel({ client, params, planet, views }) {
 	showParams(tracker.applied(), { drawStart: false }); // the URL's area is drawn once the worker has accepted it (it may name water)
 	let startDrawn = false;
 	client.subscribe((event) => {
+		if (event.type === "run") {
+			download(event.text, event.fileName, "application/json");
+			return;
+		}
 		if (event.type === "snapshot") {
 			if (tracker.snapshot(event)) message.textContent = "";
+			if (loadRequestId !== null && event.appliedRequest === loadRequestId) {
+				loadRequestId = null;
+				showParams(tracker.applied()); // the loaded file's settings replace whatever was entered
+				message.textContent = "";
+			}
 			if (!startDrawn) {
 				startDrawn = true;
 				startArea.show(tracker.applied().start);
@@ -331,6 +379,7 @@ export function createSimulationPanel({ client, params, planet, views }) {
 			historyCharts.update(event.history); // after render, so a history gap (it throws) cannot freeze the stats
 		} else {
 			// The worker rejected the pending Apply, so it keeps the applied settings and so do the inputs.
+			if (event.type === "error" && event.requestId === loadRequestId) loadRequestId = null; // the run goes on as it was, with the fields as they were
 			if (event.type === "error" && tracker.failed(event.requestId)) showParams(tracker.applied());
 			// The worker rejected the latest stop condition, so the row shows the one still running.
 			if (event.type === "error" && stopRequestId !== null && event.requestId === stopRequestId) {
