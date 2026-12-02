@@ -1,29 +1,38 @@
 // Applies the selected cell view to the globe and keeps the live views and the organism markers current as snapshots arrive.
 import { createHabitat } from "../utility/ecology/habitat.js";
-import { DEFAULT_SEASON, getSunDirection } from "../utility/ecology/seasons.js";
+import { createSunTracker } from "../utility/ecology/sunTracker.js";
 import { CELL_VIEWS, computeCellColors, getViewLegend, isLiveView } from "../utility/planet/cellViews.js";
 import { getMarkerUnit, placeMarkers, SMALL_UNIT } from "../utility/planet/populationMarkers.js";
 
 /**
- * `planet` is what `createPlanet` returns and `client` the simulation client. `select(viewId)` switches
+ * `planet` is what `createPlanet` returns, `client` the simulation client, and `now` the clock in milliseconds. `select(viewId)` switches
  * the view and returns its legend; trees show only in the biome view. `setShowEmptyLand(on)` dims empty land in its region's colour in the region view.
- * The sun moves with the tick of every snapshot (see `getSunDirection`).
+ * The sun moves with the tick of every snapshot (see `createSunTracker`), and Temperature and Light follow the snapshots only when there is an axial tilt.
  * Markers (one per group of organisms, see `placeMarkers`) follow every snapshot; `setMarkersVisible` shows or hides them,
  * and `onMarkers(listener)` reports `{ unit, shown, organisms }` after each update (and at once if there is one).
  */
-export function createViewController({ planet, client }) {
+export function createViewController({ planet, client, now = () => performance.now() }) {
 	const fixedConditions = createHabitat(planet.world).conditions;
 	let viewId = "biome";
 	let showEmptyLand = false;
 	let snapshot = null;
+	let pending = false; // a live view was chosen before the first snapshot
+	let appliedLive = false; // the colours on the globe came from a live view
+	const sun = createSunTracker();
 	let unit = SMALL_UNIT;
 	let markerInfo = null;
 	const markerListeners = new Set();
 
+	const seasonal = () => (snapshot?.params?.axialTilt ?? 0) > 0;
+	const isLive = () => isLiveView(viewId, seasonal());
+
 	function apply() {
-		if (isLiveView(viewId) && snapshot === null) return; // keep the current colours until the first snapshot
+		pending = isLiveView(viewId) && snapshot === null;
+		if (pending) return; // keep the current colours until the first snapshot
+		appliedLive = isLive();
+		const conditions = seasonal() ? { ...fixedConditions, ...snapshot.conditions } : fixedConditions;
 		planet.setCellColors(
-			computeCellColors(viewId, { world: planet.world, conditions: { ...fixedConditions, ...snapshot?.conditions }, cells: snapshot?.cells, maxPerCell: snapshot?.maxPerCell, showEmptyLand })
+			computeCellColors(viewId, { world: planet.world, conditions, cells: snapshot?.cells, maxPerCell: snapshot?.maxPerCell, showEmptyLand })
 		);
 		planet.setTreesVisible(viewId === "biome");
 	}
@@ -41,9 +50,9 @@ export function createViewController({ planet, client }) {
 	client.subscribe((message) => {
 		if (message.type !== "snapshot") return;
 		snapshot = message;
-		planet.setSunDirection(getSunDirection(message.summary.tick, { ...DEFAULT_SEASON, ...message.params }));
+		planet.setSunDirection(sun.update({ tick: message.summary.tick, running: message.running, params: message.params }, now()));
 		updateMarkers();
-		if (isLiveView(viewId)) apply();
+		if (isLive() || appliedLive || pending) apply(); // appliedLive: the tilt went to 0, so the colours must go back
 	});
 
 	return {

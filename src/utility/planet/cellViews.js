@@ -25,7 +25,7 @@ export const CELL_VIEWS = [
 		ramp: COLD_TO_HOT,
 		low: "0 cold",
 		high: "1 hot",
-		help: "Each cell's temperature from its latitude and elevation, a unitless 0 (cold) to 1 (hot). It follows the seasons: with an axial tilt, each hemisphere warms and cools through the year, half a year apart.",
+		help: "Each cell's temperature from its latitude and elevation, a unitless 0 (cold) to 1 (hot). With an axial tilt it swings around each cell's annual mean through the year, the two hemispheres half a year apart; without one it does not change.",
 	},
 	{
 		id: "moisture",
@@ -44,7 +44,7 @@ export const CELL_VIEWS = [
 		ramp: DARK_TO_BRIGHT,
 		low: "0 dark",
 		high: "1 bright",
-		help: "Each cell's daily mean light from its latitude, a unitless 0 (dark) to 1 (bright). With an axial tilt, the summer hemisphere brightens and the winter one darkens through the year.",
+		help: "Each cell's daily mean light from its latitude, a unitless 0 (dark) to 1 (bright). With an axial tilt it swings around the annual mean, brighter in the summer hemisphere and darker in the winter one; without one it does not change.",
 	},
 	{
 		id: "waterFill",
@@ -138,10 +138,10 @@ export function getCellView(viewId) {
 	return view;
 }
 
-// True for views whose values change as the simulation runs.
-export function isLiveView(viewId) {
+// True for views whose values change as the simulation runs; the temperature and light views do so only when `seasonal` (there is an axial tilt).
+export function isLiveView(viewId, seasonal = true) {
 	const view = getCellView(viewId);
-	return view.source === "cells" || view.live === true;
+	return view.source === "cells" || (view.live === true && seasonal);
 }
 
 const toCssHex = (hex) => `#${hex.toString(16).padStart(6, "0")}`;

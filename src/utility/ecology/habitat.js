@@ -1,5 +1,5 @@
 // Per-cell habitat conditions and resource stocks, kept apart from the generated world; see the README.
-import { DEFAULT_SEASON, getSeasonalConditions, TICKS_PER_DAY } from "./seasons.js";
+import { createSeasonProfile, DEFAULT_SEASON, getSeasonalConditions, TICKS_PER_DAY } from "./seasons.js";
 
 export const RESOURCES = ["water", "nutrients"];
 export const DEFAULT_RESOURCE_RATES = {
@@ -79,18 +79,23 @@ export function createHabitat(world, rates = {}, season = {}) {
 		water: [...moisture],
 		nutrients: cells.map((cell) => cell.temperature * cell.moisture),
 	};
-	return {
+	const habitat = {
 		conditions: { temperature, moisture, light: cells.map((cell) => Math.cos(cell.latitude)) },
 		capacity,
 		resources: { water: [...capacity.water], nutrients: [...capacity.nutrients] },
 		rates: resolveRates(rates),
 		neighbors: cells.map((cell) => [...cell.neighbors]),
-		// The state the conditions are recomputed from each day, or null when there is no tilt.
-		season:
-			axialTilt === 0
-				? null
-				: { axialTilt, yearDays, tick: 0, latitude: cells.map((cell) => cell.latitude), baseTemperature: [...temperature] },
+		season: null, // with a tilt, the state the conditions are recomputed from each day
 	};
+	if (axialTilt > 0) {
+		// The world's temperature and cos(latitude) become the annual means; the year starts at an equinox, not at the mean.
+		const latitude = cells.map((cell) => cell.latitude);
+		const baseTemperature = [...temperature];
+		const profile = createSeasonProfile({ latitude, baseTemperature }, { axialTilt, yearDays });
+		habitat.season = { axialTilt, yearDays, tick: 0, latitude, baseTemperature, ...profile };
+		Object.assign(habitat.conditions, getSeasonalConditions(habitat.season, 0));
+	}
+	return habitat;
 }
 
 export function getCellHabitat(habitat, cellId) {
@@ -151,7 +156,7 @@ function advanceSeason(habitat) {
 	const { season } = habitat;
 	if (!season) return;
 	season.tick += 1;
-	if (season.tick % TICKS_PER_DAY === 0) Object.assign(habitat.conditions, getSeasonalConditions(season, season, season.tick));
+	if (season.tick % TICKS_PER_DAY === 0) Object.assign(habitat.conditions, getSeasonalConditions(season, season.tick));
 }
 
 export function stepHabitat(habitat, ticks = 1) {

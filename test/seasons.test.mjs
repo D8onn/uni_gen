@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createHabitat, getCellHabitat, stepHabitat } from "../src/utility/ecology/habitat.js";
 import { createPopulation, stepPopulation } from "../src/utility/ecology/population.js";
-import { DEFAULT_SEASON, getDailyLight, getDeclination, getSeasonalConditions, getSunDirection, TICKS_PER_DAY } from "../src/utility/ecology/seasons.js";
+import { createSeasonProfile, DEFAULT_SEASON, getDailyLight, getDeclination, getSeasonalConditions, getSunDirection, SEASON_DAMPING, TICKS_PER_DAY } from "../src/utility/ecology/seasons.js";
 import { createSimulation } from "../src/utility/ecology/simulation.js";
 import { extractSimulationInput } from "../src/utility/ecology/simulationInput.js";
 import { createGlobeMap } from "../src/utility/planet/createGlobeMap.js";
@@ -58,11 +58,11 @@ test("daily light is cos(latitude) at an equinox and tilts toward the summer hem
 	assert.ok(getDailyLight(60 * DEG, summer) > Math.cos(60 * DEG));
 	assert.ok(getDailyLight(-60 * DEG, summer) < Math.cos(60 * DEG));
 	assert.equal(getDailyLight(-90 * DEG, summer), 0, "polar night");
-	assert.equal(getDailyLight(90 * DEG, summer), 1, "polar day is capped at full light");
+	assert.ok(Math.abs(getDailyLight(90 * DEG, summer) - Math.PI * Math.sin(summer)) < 1e-12, "polar day is not capped: a summer pole gets 1.25");
 	for (let degrees = -90; degrees <= 90; degrees += 5) {
 		for (let tilt = 0; tilt <= 90; tilt += 15) {
 			const light = getDailyLight(degrees * DEG, tilt * DEG);
-			assert.ok(light >= 0 && light <= 1 && !Number.isNaN(light), `${degrees} degrees, declination ${tilt}`);
+			assert.ok(light >= 0 && !Number.isNaN(light), `${degrees} degrees, declination ${tilt}`);
 		}
 	}
 });
@@ -135,19 +135,140 @@ test("conditions are constant within a day and change when the next one starts",
 	assert.notEqual(second.temperature, first.temperature);
 	stepHabitat(habitat, TICKS_PER_DAY - 1);
 	assert.deepEqual(getCellHabitat(habitat, 0).conditions, second);
-	const expected = getSeasonalConditions({ latitude: [50 * DEG], baseTemperature: [0.7] }, SEASON, 60);
+	const expected = getSeasonalConditions(habitat.season, 60);
 	assert.deepEqual(second, { temperature: expected.temperature[0], moisture: 0.6, light: expected.light[0] });
 });
 
-test("the year starts at the equinox, so tick 0 has the untilted conditions, and repeats every year", () => {
+test("the year starts at an equinox, where the equator is as it was and the poles are below their mean, and repeats every year", () => {
 	const world = latitudeWorld([-80, -40, 0, 40, 80]);
 	const tilted = createHabitat(world, {}, SEASON);
-	assert.deepEqual(tilted.conditions, createHabitat(world).conditions);
+	const untilted = createHabitat(world).conditions;
+	assert.equal(tilted.conditions.light[2], untilted.light[2], "the equator");
+	assert.deepEqual(tilted.conditions.moisture, untilted.moisture);
+	assert.ok(tilted.conditions.light[0] < untilted.light[0] || tilted.conditions.light[0] === 0, "an equinox is darker than the annual mean at the poles");
+	assert.ok(tilted.conditions.temperature[4] < untilted.temperature[4], "and colder than their annual mean");
+	const start = structuredClone(tilted.conditions);
 	stepHabitat(tilted, YEAR_TICKS);
-	const start = createHabitat(world).conditions;
 	for (const field of ["temperature", "light"]) {
 		tilted.conditions[field].forEach((value, id) => assert.ok(Math.abs(value - start[field][id]) < 1e-12, `${field} of cell ${id} a year later`));
 	}
+});
+
+// Every latitude from the south pole to the north pole in 2.5 degree steps, each with the climate model's temperature at sea level.
+const POLE_TO_POLE = Array.from({ length: 73 }, (_, index) => -90 + 2.5 * index);
+const seaLevelTemperature = (degrees) => 1 - (0.85 * Math.abs(degrees)) / 90;
+
+function conditionsEveryDay(world, season) {
+	const habitat = createHabitat(world, {}, season);
+	const days = [];
+	for (let day = 0; day < season.yearDays; day++) {
+		days.push(structuredClone(habitat.conditions));
+		stepHabitat(habitat, TICKS_PER_DAY);
+	}
+	return days;
+}
+
+test("the annual mean of light and temperature equals today's value in every cell, whatever the tilt and year length", () => {
+	const globe = createGlobeMap({ poleToPoleCells: 20, seed: 5 });
+	const lines = { cells: POLE_TO_POLE.map((degrees, id) => ({ id, latitude: degrees * DEG, temperature: seaLevelTemperature(degrees), moisture: 0.5, neighbors: [] })) };
+	for (const world of [globe, lines]) {
+		for (const axialTilt of world === globe ? [23.4, 90] : [5, 23.4, 45, 66, 90]) {
+			for (const yearDays of world === globe ? [7, 50] : [1, 2, 7, 50, 180]) {
+				const days = conditionsEveryDay(world, { axialTilt, yearDays });
+				world.cells.forEach((cell, id) => {
+					const mean = (field) => days.reduce((sum, conditions) => sum + conditions[field][id], 0) / yearDays;
+					assert.ok(Math.abs(mean("light") - Math.cos(cell.latitude)) < 1e-9, `light of cell ${id}, tilt ${axialTilt}, ${yearDays} days: ${mean("light")} vs ${Math.cos(cell.latitude)}`);
+					assert.ok(Math.abs(mean("temperature") - cell.temperature) < 1e-9, `temperature of cell ${id}, tilt ${axialTilt}, ${yearDays} days`);
+				});
+			}
+		}
+	}
+});
+
+test("the annual mean still holds for a year longer than the days sampled to set it up, to a small error", () => {
+	const world = latitudeWorld([-70, -30, 0, 20, 50, 85], 0.5);
+	const days = conditionsEveryDay(world, { axialTilt: 23.4, yearDays: 365 });
+	world.cells.forEach((cell, id) => {
+		const mean = (field) => days.reduce((sum, conditions) => sum + conditions[field][id], 0) / 365;
+		assert.ok(Math.abs(mean("light") - Math.cos(cell.latitude)) < 1e-3);
+		assert.ok(Math.abs(mean("temperature") - 0.5) < 1e-3);
+	});
+});
+
+test("the pole is the coldest place at the solstice for tilts of 23.4 and 45 degrees", () => {
+	for (const axialTilt of [23.4, 45]) {
+		const world = { cells: POLE_TO_POLE.map((degrees, id) => ({ id, latitude: degrees * DEG, temperature: seaLevelTemperature(degrees), moisture: 0.5, neighbors: [] })) };
+		const days = conditionsEveryDay(world, { axialTilt, yearDays: 40 });
+		for (const [day, winterPole, summerPole] of [[10, 0, 72], [30, 72, 0]]) {
+			const { temperature } = days[day];
+			temperature.forEach((value, id) => {
+				if (id !== winterPole) assert.ok(value > temperature[winterPole], `tilt ${axialTilt}, day ${day}: ${POLE_TO_POLE[id]} degrees (${value}) is not warmer than the winter pole (${temperature[winterPole]})`);
+			});
+			assert.ok(temperature[summerPole] > temperature[winterPole] + 0.2, "the summer pole is warmer than the winter pole");
+			assert.ok(temperature[summerPole] < temperature[36], "but it is still colder than the equator");
+		}
+	}
+});
+
+test("a pole is the coldest place on every day of the year at any tilt up to 90 degrees", () => {
+	const world = { cells: POLE_TO_POLE.map((degrees, id) => ({ id, latitude: degrees * DEG, temperature: seaLevelTemperature(degrees), moisture: 0.5, neighbors: [] })) };
+	for (const axialTilt of [1, 10, 23.4, 35, 45, 60, 75, 89, 90]) {
+		conditionsEveryDay(world, { axialTilt, yearDays: 24 }).forEach(({ temperature }, day) => {
+			const coldestPole = Math.min(temperature[0], temperature.at(-1));
+			const coldestElsewhere = Math.min(...temperature.slice(1, -1));
+			assert.ok(coldestPole < coldestElsewhere, `tilt ${axialTilt}, day ${day}: pole ${coldestPole}, elsewhere ${coldestElsewhere}`);
+		});
+	}
+});
+
+// At larger tilts the pole's cold mean leaves it little room to drop, so its swing is capped and peaks at 70 to 75 degrees (see the README).
+test("at moderate tilts the temperature swing grows steadily from the equator to the pole", () => {
+	const world = { cells: POLE_TO_POLE.map((degrees, id) => ({ id, latitude: degrees * DEG, temperature: seaLevelTemperature(degrees), moisture: 0.5, neighbors: [] })) };
+	for (const axialTilt of [10, 23.4]) {
+		const days = conditionsEveryDay(world, { axialTilt, yearDays: 40 });
+		const range = POLE_TO_POLE.map((_, id) => Math.max(...days.map((day) => day.temperature[id])) - Math.min(...days.map((day) => day.temperature[id])));
+		for (let id = 36; id < 72; id++) assert.ok(range[id + 1] >= range[id], `tilt ${axialTilt}: ${POLE_TO_POLE[id]} degrees`);
+		assert.equal(Math.max(...range), range[0], `tilt ${axialTilt}`);
+		assert.ok(Math.abs(range[0] - range.at(-1)) < 1e-12);
+		assert.ok(range[36] < 0.05 * range[0], "the equator");
+	}
+});
+
+test("light stays between 0 and 1 and the summer hemisphere keeps a latitude gradient at every tilt", () => {
+	const world = { cells: POLE_TO_POLE.map((degrees, id) => ({ id, latitude: degrees * DEG, temperature: seaLevelTemperature(degrees), moisture: 0.5, neighbors: [] })) };
+	for (const axialTilt of [10, 23.4, 45, 60, 90]) {
+		const days = conditionsEveryDay(world, { axialTilt, yearDays: 40 });
+		const summer = days[10].light.slice(36); // the northern hemisphere at its solstice, from the equator to the pole
+		for (const light of days.flatMap((day) => day.light)) assert.ok(light >= 0 && light <= 1);
+		const at = (degrees) => summer[degrees / 2.5];
+		assert.ok(Math.max(...summer) - Math.min(...summer) > 0.7, `tilt ${axialTilt}: spread ${Math.max(...summer) - Math.min(...summer)}`);
+		assert.ok(at(45) - at(85) > 0.2, `tilt ${axialTilt}: 45 degrees ${at(45)}, 85 degrees ${at(85)}`);
+		for (let degrees = 70; degrees < 90; degrees += 2.5) assert.ok(at(degrees) >= at(degrees + 2.5), `tilt ${axialTilt}: light falls toward the pole above 70 degrees`);
+		assert.ok(new Set(summer.map((value) => value.toFixed(3))).size > 10, "it is not flat across the hemisphere");
+	}
+	const days = conditionsEveryDay(world, { axialTilt: 23.4, yearDays: 40 });
+	const summer = days[10].light.slice(36);
+	for (let index = 12; index < 36; index++) assert.ok(summer[index] > summer[index + 1], `at 23.4 degrees light falls steadily from ${index * 2.5} degrees`);
+});
+
+test("with a damping factor and room to swing, a cell's light and temperature swing by exactly that share of the insolation's deviation", () => {
+	const lat = [45 * DEG];
+	const season = { axialTilt: 23.4, yearDays: 40, latitude: lat, baseTemperature: [0.5] };
+	Object.assign(season, createSeasonProfile(season, season));
+	assert.equal(season.lightScale[0], SEASON_DAMPING);
+	assert.ok(Math.abs(season.temperatureScale[0] - 0.85 * SEASON_DAMPING) < 1e-12);
+	const solstice = getSeasonalConditions(season, 10 * TICKS_PER_DAY);
+	const deviation = getDailyLight(lat[0], getDeclination(23.4, 10 / 40)) - season.lightMean[0];
+	assert.ok(Math.abs(solstice.light[0] - (Math.cos(lat[0]) + SEASON_DAMPING * deviation)) < 1e-12);
+	assert.ok(Math.abs(solstice.temperature[0] - (0.5 + 0.85 * SEASON_DAMPING * deviation)) < 1e-12);
+});
+
+test("nutrient capacity uses the world's temperature, which is the annual mean, and does not follow the seasons", () => {
+	const world = latitudeWorld([-60, 0, 45], 0.7);
+	const habitat = createHabitat(world, {}, SEASON);
+	assert.deepEqual(habitat.capacity.nutrients, world.cells.map((cell) => cell.temperature * cell.moisture));
+	stepHabitat(habitat, YEAR_TICKS / 4);
+	assert.deepEqual(habitat.capacity, createHabitat(world).capacity);
 });
 
 test("a tilt of 0 reproduces the untilted habitat and population exactly, whatever the year length", () => {
@@ -248,8 +369,9 @@ test("the simulation reports the current seasonal conditions in its snapshots an
 	assert.ok(summer.conditions.light[south] < start.conditions.light[south]);
 
 	const untilted = create({});
+	const untiltedStart = untilted.snapshot().conditions;
 	untilted.step(YEAR_TICKS / 4);
-	assert.deepEqual(untilted.snapshot().conditions, start.conditions, "without a tilt every snapshot has the same conditions");
+	assert.deepEqual(untilted.snapshot().conditions, untiltedStart, "without a tilt every snapshot has the same conditions");
 	tilted.reset();
 	assert.deepEqual(tilted.snapshot().conditions, start.conditions, "a reset goes back to the start of the year");
 });
