@@ -221,17 +221,52 @@ test("a pole is the coldest place on every day of the year at any tilt up to 90 
 	}
 });
 
-// At larger tilts the pole's cold mean leaves it little room to drop, so its swing is capped and peaks at 70 to 75 degrees (see the README).
-test("at moderate tilts the temperature swing grows steadily from the equator to the pole", () => {
+const yearSwing = (days, id, field = "temperature") => Math.max(...days.map((day) => day[field][id])) - Math.min(...days.map((day) => day[field][id]));
+
+test("at tilts of 20 degrees and less the temperature swing grows steadily from the equator to the pole", () => {
 	const world = { cells: POLE_TO_POLE.map((degrees, id) => ({ id, latitude: degrees * DEG, temperature: seaLevelTemperature(degrees), moisture: 0.5, neighbors: [] })) };
-	for (const axialTilt of [10, 23.4]) {
+	for (const axialTilt of [5, 10, 20]) {
 		const days = conditionsEveryDay(world, { axialTilt, yearDays: 40 });
-		const range = POLE_TO_POLE.map((_, id) => Math.max(...days.map((day) => day.temperature[id])) - Math.min(...days.map((day) => day.temperature[id])));
+		const range = POLE_TO_POLE.map((_, id) => yearSwing(days, id));
 		for (let id = 36; id < 72; id++) assert.ok(range[id + 1] >= range[id], `tilt ${axialTilt}: ${POLE_TO_POLE[id]} degrees`);
 		assert.equal(Math.max(...range), range[0], `tilt ${axialTilt}`);
 		assert.ok(Math.abs(range[0] - range.at(-1)) < 1e-12);
 		assert.ok(range[36] < 0.05 * range[0], "the equator");
 	}
+});
+
+test("no cell's temperature swing is larger than the pole's at any tilt from 0 to 90 degrees, for every latitude and base temperature", () => {
+	const seaLevel = { cells: POLE_TO_POLE.map((degrees, id) => ({ id, latitude: degrees * DEG, temperature: seaLevelTemperature(degrees), moisture: 0.5, neighbors: [] })) };
+	const globe = createGlobeMap({ poleToPoleCells: 20, seed: 5 });
+	const worlds = [seaLevel, globe, ...[0.02, 0.15, 0.3, 0.5, 0.8, 1].map((temperature) => ({ cells: POLE_TO_POLE.map((degrees, id) => ({ id, latitude: degrees * DEG, temperature, moisture: 0.5, neighbors: [] })) }))];
+	for (const axialTilt of [10, 23.4, 24, 30, 45, 60, 75, 90]) {
+		const poleSwing = yearSwing(conditionsEveryDay(seaLevel, { axialTilt, yearDays: 40 }), 0);
+		for (const world of worlds) {
+			const days = conditionsEveryDay(world, { axialTilt, yearDays: 40 });
+			world.cells.forEach((cell, id) => assert.ok(yearSwing(days, id) <= poleSwing + 1e-12, `tilt ${axialTilt}, ${(cell.latitude / DEG).toFixed(1)} degrees, base ${cell.temperature.toFixed(2)}: ${yearSwing(days, id)} against the pole's ${poleSwing}`));
+		}
+	}
+});
+
+test("the cap changes nothing up to 23.4 degrees: the pole swings the most and the readme's sample values hold", () => {
+	const world = { cells: POLE_TO_POLE.map((degrees, id) => ({ id, latitude: degrees * DEG, temperature: seaLevelTemperature(degrees), moisture: 0.5, neighbors: [] })) };
+	const days = conditionsEveryDay(world, { axialTilt: 23.4, yearDays: 50 });
+	const northern = (degrees) => POLE_TO_POLE.indexOf(degrees);
+	assert.deepEqual([90, 75, 60, 45, 30, 0].map((degrees) => days[12].temperature[northern(degrees)].toFixed(2)), ["0.44", "0.56", "0.63", "0.73", "0.81", "1.00"], "summer (day 12 starts half a day before the solstice)");
+	assert.deepEqual([90, 75, 60, 45, 30, 0].map((degrees) => days[37].temperature[northern(degrees)].toFixed(2)), ["0.02", "0.15", "0.27", "0.43", "0.60", "1.00"], "winter");
+	for (const axialTilt of [5, 15, 23.4]) {
+		const swings = conditionsEveryDay(world, { axialTilt, yearDays: 50 });
+		const poleSwing = yearSwing(swings, 72);
+		POLE_TO_POLE.forEach((_, id) => assert.ok(yearSwing(swings, id) <= poleSwing + 1e-12));
+	}
+});
+
+test("above that the cap holds the swing of the cells that would exceed the pole's at the pole's and the mean stays exact", () => {
+	const world = { cells: POLE_TO_POLE.map((degrees, id) => ({ id, latitude: degrees * DEG, temperature: seaLevelTemperature(degrees), moisture: 0.5, neighbors: [] })) };
+	const days = conditionsEveryDay(world, { axialTilt: 60, yearDays: 40 });
+	const poleSwing = yearSwing(days, 72);
+	for (const degrees of [-60, -45, 45, 60]) assert.ok(Math.abs(yearSwing(days, POLE_TO_POLE.indexOf(degrees)) - poleSwing) < 1e-12, `${degrees} degrees swings as much as the pole`);
+	POLE_TO_POLE.forEach((_, id) => assert.ok(Math.abs(days.reduce((sum, day) => sum + day.temperature[id], 0) / 40 - world.cells[id].temperature) < 1e-9));
 });
 
 test("light stays between 0 and 1 and the summer hemisphere keeps a latitude gradient at every tilt", () => {

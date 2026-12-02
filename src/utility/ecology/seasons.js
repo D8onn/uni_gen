@@ -36,37 +36,51 @@ export function getDailyLight(latitude, declination) {
 // How far a swing of size `extent` can be scaled before it uses up `room`; unlimited when there is no swing.
 const fit = (room, extent) => (extent > 0 ? Math.max(0, room) / extent : Infinity);
 
+// The mean, high and low of the daily insolation at `latitude` over the sampled `declinations`.
+function lightRange(latitude, declinations) {
+	let sum = 0;
+	let high = -Infinity;
+	let low = Infinity;
+	for (const declination of declinations) {
+		const light = getDailyLight(latitude, declination);
+		sum += light;
+		high = Math.max(high, light);
+		low = Math.min(low, light);
+	}
+	return { mean: sum / declinations.length, high, low };
+}
+
+// The damping of a cell's temperature swing: `SEASON_DAMPING` (times the climate model's slope), cut down to the cell's room to swing.
+const getTemperatureScale = (baseTemperature, rise, fall) =>
+	Math.min(TEMPERATURE_PER_LIGHT * SEASON_DAMPING, fit(TEMPERATURE_ROOM_USED * (1 - baseTemperature), rise), fit(TEMPERATURE_ROOM_USED * baseTemperature, fall));
+
 /**
  * The per-cell numbers the seasons are made from: `lightMean`, the cell's annual mean of the daily insolation, and the factors that
  * turn a day's deviation from that mean into a change of light (`lightScale`) and of temperature (`temperatureScale`).
  * Each is `SEASON_DAMPING` of the deviation (times 0.85 for temperature), cut down for a cell whose swing would leave 0 to 1, so the annual
  * means stay those of the untilted world: cos(latitude) for light and the cell's `baseTemperature`. A cell with no room for light to swing
- * (the equator, which is at 1, and the poles, which are at 0) keeps constant light; the temperature swing is largest at the pole.
+ * (the equator, which is at 1, and the poles, which are at 0) keeps constant light.
+ * The temperature swing (the year's highest minus its lowest) is also cut down to that of a sea-level pole at this tilt, so no cell swings more than the pole;
+ * this changes nothing up to 23.4 degrees of tilt, where the pole already swings the most.
  * The mean is taken over the days of the year, which is what the conditions are made of.
  */
 export function createSeasonProfile({ latitude, baseTemperature }, { axialTilt, yearDays }) {
 	const days = Math.min(yearDays, MAX_SAMPLE_DAYS);
 	const declinations = Array.from({ length: days }, (_, day) => getDeclination(axialTilt, day / days));
+	const pole = lightRange(Math.PI / 2, declinations);
+	const poleBase = 1 - TEMPERATURE_PER_LIGHT; // the temperature of a sea-level pole (the climate model's polar cooling)
+	const poleSwing = getTemperatureScale(poleBase, pole.high - pole.mean, pole.mean - pole.low) * (pole.high - pole.low);
 	const profile = { lightMean: [], lightScale: [], temperatureScale: [] };
 	latitude.forEach((angle, id) => {
-		let sum = 0;
-		let high = -Infinity;
-		let low = Infinity;
-		for (const declination of declinations) {
-			const light = getDailyLight(angle, declination);
-			sum += light;
-			high = Math.max(high, light);
-			low = Math.min(low, light);
-		}
-		const mean = sum / days;
+		const { mean, high, low } = lightRange(angle, declinations);
 		const rise = high - mean;
 		const fall = mean - low;
 		const untilted = Math.cos(angle);
+		let temperatureScale = getTemperatureScale(baseTemperature[id], rise, fall);
+		if (temperatureScale * (high - low) > poleSwing) temperatureScale = poleSwing / (high - low);
 		profile.lightMean.push(mean);
 		profile.lightScale.push(Math.min(SEASON_DAMPING, fit(1 - untilted, rise), fit(untilted, fall)));
-		profile.temperatureScale.push(
-			Math.min(TEMPERATURE_PER_LIGHT * SEASON_DAMPING, fit(TEMPERATURE_ROOM_USED * (1 - baseTemperature[id]), rise), fit(TEMPERATURE_ROOM_USED * baseTemperature[id], fall))
-		);
+		profile.temperatureScale.push(temperatureScale);
 	});
 	return profile;
 }
