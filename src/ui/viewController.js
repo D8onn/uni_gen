@@ -9,7 +9,8 @@ import { getMarkerUnit, placeMarkers, SMALL_UNIT } from "../utility/planet/popul
  * the view and returns its legend; trees show only in the biome view. `setShowEmptyLand(on)` dims empty land in its region's colour in the region view.
  * The sun moves with the tick of every snapshot (see `createSunTracker`), and Temperature and Light follow the snapshots only when there is an axial tilt.
  * Markers (one per group of organisms, see `placeMarkers`) follow every snapshot; `setMarkersVisible` shows or hides them,
- * and `onMarkers(listener)` reports `{ unit, shown, organisms }` after each update (and at once if there is one).
+ * and `onMarkers(listener)` reports `{ unit, shown, organisms, groups }` (`groups` being the markers' `{ cellId, organisms, cells }`) after each update (and at once if there is one).
+ * `hoverData(cellId)` gives the tooltip's `{ organisms, temperature, moisture, light }` for a cell from the latest snapshot (`organisms` is null before the first one).
  */
 export function createViewController({ planet, client, now = () => performance.now() }) {
 	const fixedConditions = createHabitat(planet.world).conditions;
@@ -43,7 +44,7 @@ export function createViewController({ planet, client, now = () => performance.n
 		unit = getMarkerUnit(organisms, snapshot.summary.tick === 0 ? SMALL_UNIT : unit);
 		const markers = placeMarkers(planet.world, snapshot.cells.count, unit);
 		planet.setMarkers(markers, unit);
-		markerInfo = { unit, shown: markers.length, organisms };
+		markerInfo = { unit, shown: markers.length, organisms, groups: markers };
 		for (const listener of markerListeners) listener(markerInfo);
 	}
 
@@ -66,6 +67,15 @@ export function createViewController({ planet, client, now = () => performance.n
 		setShowEmptyLand(on) {
 			showEmptyLand = on;
 			apply();
+		},
+		hoverData(cellId) {
+			const now = snapshot?.conditions ?? fixedConditions; // the snapshot's temperature and light are the season's, the moisture never changes
+			return {
+				organisms: snapshot === null ? null : snapshot.cells.count[cellId],
+				temperature: now.temperature[cellId],
+				moisture: fixedConditions.moisture[cellId],
+				light: now.light[cellId],
+			};
 		},
 		setMarkersVisible: (visible) => planet.setMarkersVisible(visible),
 		onMarkers(listener) {

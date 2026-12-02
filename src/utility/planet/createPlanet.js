@@ -1,9 +1,10 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { createControls, createRenderer } from "../sceneHelpers.js";
-import { createClickDetector, getCellOfTriangle } from "./cellPicking.js";
+import { createCellFinder, createClickDetector, getCellOfTriangle, pickMarkerGroup } from "./cellPicking.js";
 import { computeCellColors } from "./cellViews.js";
 import { createGlobeMap } from "./createGlobeMap.js";
+import { createHoverTracker } from "./hoverTracker.js";
 import { addLighting, setSunDirection } from "./lighting.js";
 import { createMarkerAnimator } from "./markerAnimation.js";
 import { buildCellMeshData, buildCellOutline, buildPlanetMeshData, paintCellColors } from "./planetMeshData.js";
@@ -28,10 +29,12 @@ export async function createPlanet({
 	const renderer = createRenderer();
 
 	scene.background = new THREE.Color(0x07111a);
+	let hover = null;
 	window.addEventListener("resize", () => {
 		camera.aspect = window.innerWidth / window.innerHeight;
 		camera.updateProjectionMatrix();
 		renderer.setSize(window.innerWidth, window.innerHeight);
+		hover?.cameraMoved(); // the cell has moved on the screen
 	});
 
 	const controls = createControls(camera, renderer);
@@ -63,8 +66,10 @@ export async function createPlanet({
 	const trees = addTrees(scene, meshData, gltf.scene);
 	const markers = addMarkers(scene, globe);
 	const selection = addSelection(scene, globe, cellMesh);
-	const startArea = addStartArea(scene, cellMesh);
-	const clicks = addCellClicks({ renderer, camera, controls, terrain: surface.mesh, cellVertexStart: cellMesh.cellVertexStart });
+	const startArea = addCellOverlay(scene, cellMesh, { color: 0xb45cff, opacity: 0.5, lift: START_AREA_LIFT, shown: false });
+	const groupCells = addCellOverlay(scene, cellMesh, { color: 0xffe066, opacity: 0.6, lift: GROUP_LIFT, shown: true });
+	const clicks = addCellClicks({ renderer, camera, controls, terrain: surface.mesh, cellVertexStart: cellMesh.cellVertexStart, markers });
+	hover = addHover({ renderer, camera, controls, globe });
 	surface.setCellColors(computeCellColors("biome", { world: globe }));
 
 	const { sun } = addLighting(scene);
@@ -75,6 +80,7 @@ export async function createPlanet({
 		markers.animate(lastFrame === null ? 0 : (time - lastFrame) / 1000);
 		lastFrame = time;
 		renderer.render(scene, camera);
+		hover.flush();
 	});
 
 	console.info(
@@ -88,11 +94,19 @@ export async function createPlanet({
 		// Colours each cell from three sRGB floats per cell id (see `computeCellColors`).
 		setCellColors: surface.setCellColors,
 		setTreesVisible: (visible) => (trees.visible = visible),
-		// Shows one marker per `{ cellId }` sized for `unit` organisms (see `placeMarkers`); markers glide to their new cells.
+		// Shows one marker per group (`{ cellId, organisms, cells }`, see `placeMarkers`) sized for `unit` organisms; markers glide to their new cells and each one stands for its group.
 		setMarkers: markers.set,
 		setMarkersVisible: (visible) => (markers.mesh.visible = visible),
-		// Calls `listener(cellId)` when the terrain is clicked, with null for a click that misses it; a drag is not a click. Returns a function that stops listening.
+		// Calls `listener(cellId)` when the terrain is clicked, with null for a click that misses it; a drag is not a click. A click on a visible marker is not a terrain click. Returns a function that stops listening.
 		onCellClick: clicks.onClick,
+		// Calls `listener(group)` with the group (see `placeMarkers`) of the visible marker that is clicked, unless the terrain hides it. Returns a function that stops listening.
+		onMarkerClick: clicks.onMarkerClick,
+		// Tints the cells in `cellIds` (the patch of a selected group); an empty list clears it.
+		setGroupCells: groupCells.set,
+		// Calls `listener(null)`, or `listener({ cellId, x, y })` for the cell nearest to where the mouse pointer's ray meets the sphere of the planet's radius, with the cell
+		// centre's page position as `x` and `y`. It is checked once per frame at most, never raycasts the terrain, and is null while orbiting or drawing a start area, and after the camera moves
+		// until the pointer moves again. Returns a function that stops listening.
+		onHover: hover.onChange,
 		// Outlines and tints one cell as selected; null clears it.
 		setSelectedCell: selection.set,
 		// Points the sun at the planet from a world-space unit vector (see `getSunDirection`).
@@ -102,7 +116,10 @@ export async function createPlanet({
 		setStartAreaVisible: startArea.setEnabled,
 		// While `handler` is set, orbiting and zooming are off, clicks select nothing, and a left-button drag calls `handler({ type: "down" | "move" | "up", cellId, shift })`
 		// (`cellId` is null off the globe; `shift` is the key as the drag began); null restores normal controls.
-		setPaintHandler: clicks.setPaintHandler,
+		setPaintHandler(handler) {
+			clicks.setPaintHandler(handler);
+			hover.setBlocked(handler !== null);
+		},
 	};
 }
 
@@ -181,19 +198,20 @@ function addSelection(scene, globe, { positions, cellVertexStart }) {
 }
 
 const START_AREA_LIFT = 1.002; // the start-area overlay floats between the surface and the selection's tint
+const GROUP_LIFT = 1.0025; // and the selected group's patch just above it
 
-// A translucent overlay on the start-area cells; the cell mesh is lifted once and an index buffer picks the cells shown.
-function addStartArea(scene, { positions, cellVertexStart }) {
+// A translucent overlay on chosen cells; the cell mesh is lifted once and an index buffer picks the cells shown. With `shown` false it is drawn only while `setEnabled(true)`.
+function addCellOverlay(scene, { positions, cellVertexStart }, { color, opacity, lift, shown }) {
 	const geometry = new THREE.BufferGeometry();
-	geometry.setAttribute("position", new THREE.BufferAttribute(positions.map((value) => value * START_AREA_LIFT), 3));
+	geometry.setAttribute("position", new THREE.BufferAttribute(positions.map((value) => value * lift), 3));
 	geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(0), 1));
-	const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: 0xb45cff, transparent: true, opacity: 0.5, depthWrite: false }));
+	const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
 	mesh.renderOrder = 2;
 	mesh.frustumCulled = false;
 	mesh.visible = false;
 	scene.add(mesh);
 	const cellCount = cellVertexStart.length - 1;
-	let enabled = false; // the overlay shows only while drawing, so the views stay readable over the area
+	let enabled = shown; // the start-area overlay shows only while drawing, so the views stay readable over the area
 	function refresh() {
 		mesh.visible = enabled && geometry.index.count > 0;
 	}
@@ -203,10 +221,10 @@ function addStartArea(scene, { positions, cellVertexStart }) {
 			refresh();
 		},
 		set(cellIds) {
-			const shown = [...cellIds].filter((id) => Number.isInteger(id) && id >= 0 && id < cellCount);
-			const index = new Uint32Array(shown.reduce((total, id) => total + cellVertexStart[id + 1] - cellVertexStart[id], 0));
+			const ids = [...cellIds].filter((id) => Number.isInteger(id) && id >= 0 && id < cellCount);
+			const index = new Uint32Array(ids.reduce((total, id) => total + cellVertexStart[id + 1] - cellVertexStart[id], 0));
 			let next = 0;
-			for (const id of shown) {
+			for (const id of ids) {
 				for (let vertex = cellVertexStart[id]; vertex < cellVertexStart[id + 1]; vertex++) index[next++] = vertex;
 			}
 			geometry.setIndex(new THREE.BufferAttribute(index, 1));
@@ -215,21 +233,26 @@ function addStartArea(scene, { positions, cellVertexStart }) {
 	};
 }
 
-// Reports which cell a click on the terrain lands on, using the cell mesh's vertex ranges to name the triangle's cell; in paint mode, reports each drag instead.
-function addCellClicks({ renderer, camera, controls, terrain, cellVertexStart }) {
+// Reports which cell a click on the terrain lands on, using the cell mesh's vertex ranges to name the triangle's cell, or the group of a visible marker the click lands on first; in paint mode, reports each drag instead.
+function addCellClicks({ renderer, camera, controls, terrain, cellVertexStart, markers }) {
 	const canvas = renderer.domElement;
 	const raycaster = new THREE.Raycaster();
 	const pointer = new THREE.Vector2();
 	const detector = createClickDetector();
 	const listeners = new Set();
+	const markerListeners = new Set();
 	let paint = null; // the handler while drawing
 	let dragging = false;
 	let shift = false; // Shift as the drag began
-	function cellAt(event) {
+	// The terrain hit under the pointer, or undefined; it also aims the raycaster, whose ray the marker test then uses.
+	function terrainHit(event) {
 		const bounds = canvas.getBoundingClientRect();
 		pointer.set(((event.clientX - bounds.left) / bounds.width) * 2 - 1, -((event.clientY - bounds.top) / bounds.height) * 2 + 1);
 		raycaster.setFromCamera(pointer, camera);
-		const [hit] = raycaster.intersectObject(terrain, false);
+		return raycaster.intersectObject(terrain, false)[0];
+	}
+	function cellAt(event) {
+		const hit = terrainHit(event);
 		return hit ? getCellOfTriangle(cellVertexStart, hit.faceIndex) : null;
 	}
 	function finishDrag(event) {
@@ -258,7 +281,14 @@ function addCellClicks({ renderer, camera, controls, terrain, cellVertexStart })
 	canvas.addEventListener("pointerup", (event) => {
 		if (dragging) return finishDrag(event);
 		if (paint !== null || !detector.up({ x: event.clientX, y: event.clientY, button: event.button })) return;
-		const cellId = cellAt(event);
+		const hit = terrainHit(event);
+		const { origin, direction } = raycaster.ray;
+		const group = markers.pick(origin.toArray(), direction.toArray(), hit ? hit.distance : Infinity);
+		if (group !== null) {
+			for (const listener of markerListeners) listener(group);
+			return;
+		}
+		const cellId = hit ? getCellOfTriangle(cellVertexStart, hit.faceIndex) : null;
 		for (const listener of listeners) listener(cellId);
 	});
 	return {
@@ -271,6 +301,56 @@ function addCellClicks({ renderer, camera, controls, terrain, cellVertexStart })
 		onClick(listener) {
 			listeners.add(listener);
 			return () => listeners.delete(listener);
+		},
+		onMarkerClick(listener) {
+			markerListeners.add(listener);
+			return () => markerListeners.delete(listener);
+		},
+	};
+}
+
+// Reports the cell under the mouse pointer for a tooltip: the cell centre nearest to where the pointer's ray meets the sphere at the planet's radius (see `createCellFinder`), judged once per frame by `flush`.
+function addHover({ renderer, camera, controls, globe }) {
+	const canvas = renderer.domElement;
+	const raycaster = new THREE.Raycaster();
+	const pointer = new THREE.Vector2();
+	const finder = createCellFinder(globe.cells);
+	const listeners = new Set();
+	const tracker = createHoverTracker({
+		pick(x, y) {
+			const bounds = canvas.getBoundingClientRect();
+			pointer.set(((x - bounds.left) / bounds.width) * 2 - 1, -((y - bounds.top) / bounds.height) * 2 + 1);
+			raycaster.setFromCamera(pointer, camera);
+			const { origin, direction } = raycaster.ray;
+			return finder.pick(origin.toArray(), direction.toArray(), globe.radius);
+		},
+	});
+	const mouseLike = (event) => event.pointerType !== "touch";
+	canvas.addEventListener("pointermove", (event) => mouseLike(event) && tracker.move(event.clientX, event.clientY));
+	canvas.addEventListener("pointerdown", (event) => mouseLike(event) && tracker.press());
+	canvas.addEventListener("pointerup", (event) => mouseLike(event) && tracker.release());
+	canvas.addEventListener("pointercancel", () => tracker.release());
+	canvas.addEventListener("pointerleave", () => tracker.leave());
+	controls.addEventListener("change", () => tracker.cameraMoved());
+	const centre = new THREE.Vector3();
+	return {
+		setBlocked: tracker.setBlocked,
+		cameraMoved: tracker.cameraMoved,
+		onChange(listener) {
+			listeners.add(listener);
+			return () => listeners.delete(listener);
+		},
+		flush() {
+			const change = tracker.flush();
+			if (change === undefined) return;
+			let shown = null;
+			if (change !== null) {
+				const { center, surfaceElevation } = globe.cells[change.cellId];
+				const bounds = canvas.getBoundingClientRect();
+				centre.fromArray(center).multiplyScalar(globe.radius + surfaceElevation).project(camera);
+				shown = { cellId: change.cellId, x: bounds.left + ((centre.x + 1) / 2) * bounds.width, y: bounds.top + ((1 - centre.y) / 2) * bounds.height };
+			}
+			for (const listener of listeners) listener(shown);
 		},
 	};
 }
@@ -308,15 +388,25 @@ function addMarkers(scene, globe) {
 		set(markerCells, unit) {
 			const radius = getMarkerSize(unit) * globe.radius;
 			animator.set(
-				markerCells.map(({ cellId }) => {
-					const cell = globe.cells[cellId];
-					return { direction: [...cell.center], height: globe.radius + cell.surfaceElevation + radius * MARKER_LIFT, radius };
+				markerCells.map((group) => {
+					const cell = globe.cells[group.cellId];
+					return { direction: [...cell.center], height: globe.radius + cell.surfaceElevation + radius * MARKER_LIFT, radius, group };
 				})
 			);
 			write();
 		},
 		animate(seconds) {
 			if (animator.step(seconds)) write();
+		},
+		// The group of the drawn marker a ray (arrays) meets before `blockedAt`, or null; none while the markers are hidden. A marker shrinking away stands for no group.
+		pick(origin, direction, blockedAt) {
+			if (!mesh.visible) return null;
+			return pickMarkerGroup(
+				animator.markers.map(({ direction: toward, height, radius, target, dying }) => ({ direction: toward, height, radius, group: dying ? null : target.group })),
+				origin,
+				direction,
+				blockedAt
+			);
 		},
 	};
 }

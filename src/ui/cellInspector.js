@@ -1,6 +1,8 @@
-// Panel for the clicked cell: its world data and, from the worker, its habitat and organisms, kept current as ticks advance.
+// Panel for the clicked cell (its world data and, from the worker, its habitat and organisms) or the clicked marker's group, kept current as ticks advance.
 import { describeCell } from "./cellDescription.js";
+import { setText, syncChildren } from "./inPlace.js";
 import { createInspection, shouldClearOnKey } from "./inspection.js";
+import { describeGroup, followGroup } from "./markerGroups.js";
 
 const PANEL_STYLE = `
 	position: fixed; left: 12px; bottom: 12px; width: 300px; max-height: 60vh; overflow-y: auto; padding: 12px; box-sizing: border-box;
@@ -9,6 +11,9 @@ const PANEL_STYLE = `
 `;
 const ROW_STYLE = "display: flex; justify-content: space-between;";
 const COLUMN_LABELS = { biomass: "mass", temperatureOptimum: "temp", moistureOptimum: "moist" };
+
+const TABLE_STYLE = "width: 100%; margin-top: 4px; border-collapse: collapse; table-layout: fixed;";
+const HEADER_STYLE = "text-align: right; font-weight: normal; opacity: 0.7;";
 
 function element(tag, { style, text, ...properties } = {}, children = []) {
 	const node = Object.assign(document.createElement(tag), properties);
@@ -20,60 +25,117 @@ function element(tag, { style, text, ...properties } = {}, children = []) {
 
 /**
  * Clicking a cell selects it (a click on empty space, Escape outside a field, or Close clears it): the planet outlines it,
- * the worker is asked to inspect it (`client.inspect`), and the panel redraws with each `cell` message that follows every snapshot.
+ * the worker is asked to inspect it (`client.inspect`), and the panel updates with each `cell` message that follows every snapshot.
+ * Clicking a marker selects its group instead (`planet.onMarkerClick`): the panel shows its organism count and patch, the planet tints the patch's cells,
+ * and `views.onMarkers` moves the selection to the group that continues it after each snapshot (see `followGroup`), clearing it when none does.
+ * The panel is built once and its text is changed in place (see `setText` and `syncChildren`), so text the user has selected stays selected, and copyable, while the simulation runs.
  */
-export function createCellInspector({ planet, client }) {
+export function createCellInspector({ planet, client, views }) {
 	const inspection = createInspection({ planet, client });
+	let group = null; // the selected marker's group, instead of a cell
 	const title = element("strong");
 	const close = element("button", { type: "button", text: "Close", style: "font: inherit; cursor: pointer;" });
-	const body = element("div", { style: "margin-top: 8px;" });
+	const details = element("div");
+	const organismCount = element("div", { style: "margin-top: 8px;" });
+	const traitRows = element("div");
+	const header = element("tr");
+	const list = element("tbody");
+	const table = element("table", { style: TABLE_STYLE }, [element("thead", {}, [header]), list]);
+	const body = element("div", { style: "margin-top: 8px;" }, [details, organismCount, traitRows, table]);
 	const panel = element("section", { style: PANEL_STYLE }, [
 		element("div", { style: ROW_STYLE }, [title, close]),
 		body,
 	]);
 	document.body.appendChild(panel);
 
-	function select(cellId) {
+	const showRow = (row, [label, value]) => {
+		setText(row.firstChild, label);
+		setText(row.lastChild, value);
+	};
+	const newRow = () => element("div", { style: ROW_STYLE }, [element("span"), element("span")]);
+
+	function selectCell(cellId) {
 		if (!inspection.select(cellId)) return; // the same cell again: keep showing its details
 		panel.style.display = cellId === null ? "none" : "block";
 		if (cellId !== null) render(null);
 	}
 
-	function render(data) {
-		const description = describeCell(planet.world.cells[inspection.selected], data);
-		title.textContent = description.title;
-		body.replaceChildren(
-			...description.rows.map(([label, value]) => element("div", { style: ROW_STYLE }, [element("span", { text: label }), element("span", { text: value })]))
-		);
-		if (description.organisms === null) return;
-		const { count, traits, list } = description.organisms;
-		body.append(element("div", { text: `Organisms: ${count}`, style: "margin-top: 8px;" }));
-		if (traits !== null) {
-			for (const [name, { mean, sd }] of Object.entries(traits)) {
-				body.append(element("div", { style: ROW_STYLE }, [element("span", { text: name }), element("span", { text: `${mean.toFixed(2)} ± ${sd.toFixed(2)}` })]));
-			}
-		}
-		if (list.length === 0) return;
-		const header = ["id", "age", "biomass", ...Object.keys(traits)];
-		const table = element("table", { style: "width: 100%; margin-top: 4px; border-collapse: collapse; table-layout: fixed;" }, [
-			element("tr", {}, header.map((name) => element("th", { text: COLUMN_LABELS[name] ?? name, style: "text-align: right; font-weight: normal; opacity: 0.7;" }))),
-			...list.map((organism) =>
-				element("tr", {}, [
-					organism.id,
-					organism.age,
-					organism.biomass.toFixed(2),
-					...Object.keys(traits).map((name) => organism[name].toFixed(2)),
-				].map((value) => element("td", { text: String(value), style: "text-align: right;" })))
-			),
-		]);
-		body.append(table);
+	function clearGroup() {
+		if (group === null) return;
+		group = null;
+		planet.setGroupCells([]);
+		if (inspection.selected === null) panel.style.display = "none";
 	}
 
-	planet.onCellClick((cellId) => select(cellId));
-	close.addEventListener("click", () => select(null));
-	window.addEventListener("keydown", (event) => shouldClearOnKey(event) && select(null));
+	function selectGroup(next) {
+		inspection.select(null);
+		group = next;
+		planet.setGroupCells(next.cells);
+		panel.style.display = "block";
+		showDescription(describeGroup(next, planet.world));
+	}
+
+	function clearAll() {
+		clearGroup();
+		selectCell(null);
+	}
+
+	function render(data) {
+		showDescription(describeCell(planet.world.cells[inspection.selected], data));
+	}
+
+	function showDescription(description) {
+		setText(title, description.title);
+		syncChildren(details, description.rows, { key: ([label]) => label, create: newRow, update: showRow });
+		const organisms = description.organisms;
+		organismCount.style.display = organisms === null ? "none" : "";
+		const traits = organisms?.traits ?? null;
+		traitRows.style.display = traits === null ? "none" : "";
+		table.style.display = organisms === null || organisms.list.length === 0 ? "none" : "";
+		if (organisms === null) return;
+		setText(organismCount, `Organisms: ${organisms.count}`);
+		const names = traits === null ? [] : Object.keys(traits);
+		syncChildren(traitRows, names, {
+			key: (name) => name,
+			create: newRow,
+			update: (row, name) => showRow(row, [name, `${traits[name].mean.toFixed(2)} \u00b1 ${traits[name].sd.toFixed(2)}`]),
+		});
+		syncChildren(header, ["id", "age", "biomass", ...names], {
+			key: (name) => name,
+			create: () => element("th", { style: HEADER_STYLE }),
+			update: (cell, name) => setText(cell, COLUMN_LABELS[name] ?? name),
+		});
+		syncChildren(list, organisms.list, {
+			key: ({ id }) => id,
+			create: () => element("tr"),
+			update(row, organism) {
+				const values = [organism.id, organism.age, organism.biomass.toFixed(2), ...names.map((name) => organism[name].toFixed(2))];
+				syncChildren(row, values, {
+					key: (_, index) => index,
+					create: () => element("td", { style: "text-align: right;" }),
+					update: (cell, value) => setText(cell, String(value)),
+				});
+			},
+		});
+	}
+
+	planet.onCellClick((cellId) => {
+		clearGroup();
+		selectCell(cellId);
+	});
+	planet.onMarkerClick(selectGroup);
+	close.addEventListener("click", clearAll);
+	window.addEventListener("keydown", (event) => shouldClearOnKey(event) && clearAll());
 	client.subscribe((message) => {
 		if (inspection.accepts(message)) render(message);
+	});
+	views.onMarkers(({ groups }) => {
+		if (group === null) return;
+		const next = followGroup(group, groups);
+		if (next === null) return clearGroup();
+		group = next;
+		planet.setGroupCells(next.cells);
+		showDescription(describeGroup(next, planet.world));
 	});
 	return panel;
 }

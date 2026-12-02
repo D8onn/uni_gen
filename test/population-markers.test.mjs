@@ -141,9 +141,30 @@ test("the number of markers never exceeds MAX_MARKERS, and the groups still hold
 
 test("a group whose centre cancels out gets the heaviest cell, the lower id on a tie", () => {
 	const antipodal = { cells: [{ center: [1, 0, 0] }, { center: [-1, 0, 0] }] };
-	assert.deepEqual(placeMarkers(antipodal, [50, 50], LARGE_UNIT), [{ cellId: 0, organisms: 100 }]);
+	assert.deepEqual(placeMarkers(antipodal, [50, 50], LARGE_UNIT), [{ cellId: 0, organisms: 100, cells: [0, 1] }]);
 	// Two antipodal pairs cancel exactly even with different weights, so the heavier pair's first cell wins.
 	const cross = { cells: [{ center: [1, 0, 0] }, { center: [-1, 0, 0] }, { center: [0, 1, 0] }, { center: [0, -1, 0] }] };
-	assert.deepEqual(placeMarkers(cross, [30, 30, 50, 50], LARGE_UNIT), [{ cellId: 2, organisms: 160 }]);
-	assert.deepEqual(placeMarkers(cross, [50, 50, 30, 30], LARGE_UNIT), [{ cellId: 0, organisms: 160 }]);
+	assert.deepEqual(placeMarkers(cross, [30, 30, 50, 50], LARGE_UNIT), [{ cellId: 2, organisms: 160, cells: [0, 1, 2, 3] }]);
+	assert.deepEqual(placeMarkers(cross, [50, 50, 30, 30], LARGE_UNIT), [{ cellId: 0, organisms: 160, cells: [0, 1, 2, 3] }]);
+});
+
+test("a marker's cells are its patch: sorted, occupied, holding its marker's cell, and together covering every occupied cell", () => {
+	const counts = randomCounts(3000);
+	const markers = placeMarkers(world, counts, SMALL_UNIT);
+	const covered = new Set();
+	for (const { cellId, cells } of markers) {
+		assert.deepEqual(cells, [...new Set(cells)].sort((a, b) => a - b));
+		assert.ok(cells.includes(cellId), "the marker stands on a cell of its own patch");
+		for (const id of cells) {
+			assert.ok(counts[id] > 0, `cell ${id} is empty`);
+			covered.add(id);
+		}
+	}
+	assert.deepEqual([...covered].sort((a, b) => a - b), [...counts.keys()].filter((id) => counts[id] > 0));
+});
+
+test("a single marker's patch is every occupied cell", () => {
+	const counts = randomCounts(60);
+	const [marker] = placeMarkers(world, counts, SMALL_UNIT);
+	assert.deepEqual(marker.cells, [...counts.keys()].filter((id) => counts[id] > 0));
 });

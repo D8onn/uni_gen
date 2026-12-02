@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import WebGL from "three/addons/capabilities/WebGL.js";
 import { createCellInspector } from "./ui/cellInspector.js";
+import { createHoverTooltip } from "./ui/hoverTooltip.js";
 import { createSimulationPanel } from "./ui/simulationPanel.js";
 import { createViewController } from "./ui/viewController.js";
 import { createPlanet } from "./utility/";
@@ -50,8 +51,10 @@ async function createWorldFromUrl() {
 	const planet = await createPlanet({ poleToPoleCells: 80, seed: params.seed });
 	client.setWorld(extractSimulationInput(planet.world));
 	client.configure(params);
-	createSimulationPanel({ client, params, planet, views: createViewController({ planet, client }) });
-	createCellInspector({ planet, client });
+	const views = createViewController({ planet, client });
+	createSimulationPanel({ client, params, planet, views });
+	createCellInspector({ planet, client, views });
+	createHoverTooltip({ planet, client, views });
 	return planet;
 }
 

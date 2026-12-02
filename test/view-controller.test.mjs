@@ -53,10 +53,12 @@ function createHarness() {
 	};
 }
 
+const omitGroups = ({ groups, ...info }) => info;
+
 test("the controller marks each snapshot with one marker per 100 organisms, or per 1000 from 10,000", () => {
 	const { snapshot, calls } = createHarness();
-	assert.deepEqual(snapshot(0, 300), { unit: 100, shown: 3, organisms: 300 });
-	assert.deepEqual(snapshot(1, 12000), { unit: 1000, shown: 12, organisms: 12000 });
+	assert.deepEqual(omitGroups(snapshot(0, 300)), { unit: 100, shown: 3, organisms: 300 });
+	assert.deepEqual(omitGroups(snapshot(1, 12000)), { unit: 1000, shown: 12, organisms: 12000 });
 	assert.equal(calls.markers.at(-1).unit, 1000);
 	assert.equal(calls.markers.at(-1).markers.length, 12);
 });
@@ -75,14 +77,14 @@ test("a run that restarts at tick 0 does not inherit the previous run's marker s
 	assert.equal(snapshot(40, 12000).unit, 1000);
 	assert.equal(snapshot(41, 9500).unit, 1000);
 	// Reset or Apply: back to tick 0 with 9,500 organisms, which a fresh page would show as small markers.
-	assert.deepEqual(snapshot(0, 9500), { unit: 100, shown: 95, organisms: 9500 });
+	assert.deepEqual(omitGroups(snapshot(0, 9500)), { unit: 100, shown: 95, organisms: 9500 });
 	assert.equal(snapshot(0, 9500).unit, 100, "repeated snapshots at tick 0 agree");
 	assert.equal(snapshot(1, 9500).unit, 100);
 });
 
 test("an empty population has no markers", () => {
 	const { snapshot, calls } = createHarness();
-	assert.deepEqual(snapshot(0, 0), { unit: 100, shown: 0, organisms: 0 });
+	assert.deepEqual(omitGroups(snapshot(0, 0)), { unit: 100, shown: 0, organisms: 0 });
 	assert.deepEqual(calls.markers.at(-1).markers, []);
 });
 
@@ -177,4 +179,15 @@ test("at a high speed the sun stops turning and holds midday at the season's dec
 	}
 	const [x, y, z] = calls.sun.at(-1);
 	assert.ok(Math.abs(x) < 1e-6 && z > 0.9 && y > 0, `held over +z at the declination of tick 500, not ${[x, y, z]}`);
+});
+
+test("the hover data is the latest snapshot's counts and seasonal conditions with the world's moisture, and the groups reach the marker listeners", () => {
+	const { snapshot, controller, infos } = createHarness();
+	const cell = land[0].id;
+	assert.equal(controller.hoverData(cell).organisms, null, "no snapshot yet");
+	assert.equal(typeof controller.hoverData(cell).temperature, "number");
+	snapshot(0, land.length);
+	assert.deepEqual(controller.hoverData(cell), { organisms: 1, temperature: 0.5, moisture: world.cells[cell].moisture, light: 0.5 });
+	assert.equal(controller.hoverData(world.cells.find((other) => other.biome === "Water").id).organisms, 0);
+	assert.equal(infos.at(-1).groups.length, infos.at(-1).shown);
 });
