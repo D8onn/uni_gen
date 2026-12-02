@@ -81,7 +81,7 @@ export function createSimulationPanel({ client, params, planet, views }) {
 			element("label", { style: FIELD_STYLE }, [element("span", { text: label }), advancedInputs[name]])
 		),
 	];
-	const advanced = createDisclosure({ summary: "Advanced", children: [...advancedGroup("species", "Species"), ...advancedGroup("habitat", "Habitat")] });
+	const advanced = createDisclosure({ summary: "Advanced", children: [...advancedGroup("species", "Species"), ...advancedGroup("habitat", "Habitat"), ...advancedGroup("season", "Season")] });
 
 	const stopSelect = element(
 		"select",

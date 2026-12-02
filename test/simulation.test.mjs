@@ -299,7 +299,8 @@ test("each snapshot carries fresh per-cell stock fills whose buffers are transfe
 	assert.equal(first.maxPerCell, 50);
 	assert.ok(first.cells.waterFill.every((fill) => fill >= 0 && fill <= 1));
 	const posted = harness.transfers.at(-1);
-	assert.deepEqual(posted, Object.values(first.cells).map((array) => array.buffer));
+	assert.deepEqual(Object.keys(first.conditions), ["temperature", "light"]);
+	assert.deepEqual(posted, [...Object.values(first.conditions), ...Object.values(first.cells)].map((array) => array.buffer));
 
 	harness.controller.handle({ type: "step", ticks: 30 });
 	const later = harness.last("snapshot");

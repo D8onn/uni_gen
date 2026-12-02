@@ -4,7 +4,7 @@ import { createControls, createRenderer } from "../sceneHelpers.js";
 import { createClickDetector, getCellOfTriangle } from "./cellPicking.js";
 import { computeCellColors } from "./cellViews.js";
 import { createGlobeMap } from "./createGlobeMap.js";
-import { addLighting } from "./lighting.js";
+import { addLighting, setSunDirection } from "./lighting.js";
 import { createMarkerAnimator } from "./markerAnimation.js";
 import { buildCellMeshData, buildCellOutline, buildPlanetMeshData, paintCellColors } from "./planetMeshData.js";
 import { getMarkerSize, MAX_MARKERS } from "./populationMarkers.js";
@@ -67,7 +67,7 @@ export async function createPlanet({
 	const clicks = addCellClicks({ renderer, camera, controls, terrain: surface.mesh, cellVertexStart: cellMesh.cellVertexStart });
 	surface.setCellColors(computeCellColors("biome", { world: globe }));
 
-	addLighting(scene, camera);
+	const { sun } = addLighting(scene);
 
 	let lastFrame = null;
 	renderer.setAnimationLoop((time) => {
@@ -95,6 +95,8 @@ export async function createPlanet({
 		onCellClick: clicks.onClick,
 		// Outlines and tints one cell as selected; null clears it.
 		setSelectedCell: selection.set,
+		// Points the sun at the planet from a world-space unit vector (see `getSunDirection`).
+		setSunDirection: (direction) => setSunDirection(sun, direction),
 		// Sets the cells in `cellIds` (ids off the globe are ignored) of the translucent overlay, which is drawn without recolouring the views but only while `setStartAreaVisible(true)`.
 		setStartArea: startArea.set,
 		setStartAreaVisible: startArea.setEnabled,

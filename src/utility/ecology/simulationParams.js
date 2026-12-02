@@ -2,6 +2,7 @@
 import { createRandomSeed } from "../planet/seededRandom.js";
 import { DEFAULT_RESOURCE_RATES, describeLimit, isWithinLimit } from "./habitat.js";
 import { DEFAULT_PRODUCER, EVOLVING_PRODUCER, SPECIES_KINDS } from "./population.js";
+import { DEFAULT_SEASON } from "./seasons.js";
 import { validateStart } from "./startArea.js";
 import { validateStopCondition } from "./stopCondition.js";
 
@@ -11,7 +12,7 @@ export const MAX_FOUNDERS = 100000;
 export const MAX_SPEED = 200;
 export const DEFAULT_SIMULATION_PARAMS = { founders: 1000, species: "evolving", dispersal: 0.1, speed: 10 };
 
-// Optional settings, one URL parameter each; `path` locates the value in the species or in the habitat rates, and `kind` is a `LIMIT_KINDS` name.
+// Optional settings, one URL parameter each; `path` locates the value in the species or in the habitat rates (the season settings have none), and `kind` is a `LIMIT_KINDS` name.
 export const ADVANCED_SETTINGS = [
 	...[
 		["selectionStrength", "Selection"],
@@ -29,12 +30,15 @@ export const ADVANCED_SETTINGS = [
 		["nutrientRegeneration", "Nutrient regen", "nutrients", "regeneration"],
 		["nutrientSpread", "Nutrient spread", "nutrients", "spread"],
 	].map(([name, label, resource, rate]) => ({ name, label, group: "habitat", kind: "fraction", path: [resource, rate] })),
+	{ name: "axialTilt", label: "Axial tilt (deg)", group: "season", kind: "degrees" },
+	{ name: "yearDays", label: "Year (days)", group: "season", kind: "count" },
 ];
 
 const NUMBER_FIELDS = ["seed", "founders", "dispersal", "speed", ...ADVANCED_SETTINGS.map(({ name }) => name), "stopAt"];
 
-// The value an advanced setting takes when the params leave it out: the species preset's, or the habitat's default rate.
+// The value an advanced setting takes when the params leave it out: the species preset's, the season's, or the habitat's default rate.
 export function defaultFor(setting, species) {
+	if (setting.group === "season") return DEFAULT_SEASON[setting.name];
 	if (setting.group === "species") return { ...DEFAULT_PRODUCER, ...SPECIES_PRESETS[species] }[setting.name];
 	const [resource, rate] = setting.path;
 	return DEFAULT_RESOURCE_RATES[resource][rate];
@@ -95,21 +99,24 @@ export function readableQuery(query) {
 	return query.toString().replaceAll("%3A", ":").replaceAll("%2C", ",");
 }
 
-// The species overrides and habitat rates that `createPopulation` and `createHabitat` take for validated `params`.
+// The species overrides, habitat rates, and season that `createPopulation` and `createHabitat` take for validated `params`.
 export function resolveRun(params) {
 	const species = { ...SPECIES_PRESETS[params.species], dispersalChance: params.dispersal };
 	const rates = {};
+	const season = {};
 	for (const setting of ADVANCED_SETTINGS) {
 		const value = params[setting.name];
 		if (value === undefined) continue;
 		if (setting.group === "species") {
 			species[setting.name] = value;
+		} else if (setting.group === "season") {
+			season[setting.name] = value;
 		} else {
 			const [resource, rate] = setting.path;
 			rates[resource] = { ...rates[resource], [rate]: value };
 		}
 	}
-	return { species, rates };
+	return { species, rates, season };
 }
 
 // Every advanced setting's value for `params`, whether given or defaulted.

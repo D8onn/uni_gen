@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createViewController } from "../src/ui/viewController.js";
+import { getSunDirection } from "../src/utility/ecology/seasons.js";
 import { createGlobeMap } from "../src/utility/planet/createGlobeMap.js";
 
 const world = createGlobeMap({ poleToPoleCells: 20, seed: 3, radius: 10 });
@@ -8,7 +9,7 @@ const land = world.cells.filter((cell) => cell.biome !== "Water");
 
 // A planet and client that record what the controller does.
 function createHarness() {
-	const calls = { markers: [], colors: 0, lastColors: null, trees: [] };
+	const calls = { markers: [], colors: 0, lastColors: null, trees: [], sun: [] };
 	let listener = null;
 	const planet = {
 		world,
@@ -19,21 +20,27 @@ function createHarness() {
 		setTreesVisible: (visible) => calls.trees.push(visible),
 		setMarkers: (markers, unit) => calls.markers.push({ markers, unit }),
 		setMarkersVisible: () => {},
+		setSunDirection: (direction) => calls.sun.push(direction),
 	};
-	const controller = createViewController({ planet, client: { subscribe: (callback) => (listener = callback) } });
+	const clock = { time: 0 };
+	const controller = createViewController({ planet, client: { subscribe: (callback) => (listener = callback) }, now: () => clock.time });
 	const infos = [];
 	controller.onMarkers((info) => infos.push(info));
 	return {
 		calls,
+		clock,
 		infos,
 		controller,
-		snapshot(tick, organisms) {
+		snapshot(tick, organisms, params, running = false) {
 			const count = new Uint32Array(world.cells.length);
 			for (let index = 0; index < organisms; index++) count[land[index % land.length].id] += 1;
 			listener({
 				type: "snapshot",
+				params,
+				running,
 				summary: { tick, count: organisms },
 				maxPerCell: 50,
+				conditions: { temperature: new Float32Array(world.cells.length).fill(0.5), light: new Float32Array(world.cells.length).fill(0.5) },
 				cells: {
 					count,
 					waterFill: new Float32Array(world.cells.length).fill(1),
@@ -88,12 +95,45 @@ test("live views recolour on snapshots and trees show only in the biome view", (
 	assert.equal(calls.trees.at(-1), false);
 	snapshot(1, 100);
 	assert.equal(calls.colors, colorsAfterBiome + 2, "a live view is recoloured by each snapshot");
-	controller.select("temperature");
-	const colorsAfterTemperature = calls.colors;
+	controller.select("moisture");
+	const colorsAfterMoisture = calls.colors;
 	snapshot(2, 100);
-	assert.equal(calls.colors, colorsAfterTemperature, "a fixed view is not recoloured by snapshots");
+	assert.equal(calls.colors, colorsAfterMoisture, "a fixed view is not recoloured by snapshots");
 	controller.select("biome");
 	assert.equal(calls.trees.at(-1), true);
+});
+
+test("Temperature and Light follow the snapshots only when there is an axial tilt, and go back to the fixed colours when it ends", () => {
+	const { snapshot, calls, controller } = createHarness();
+	const tilted = { axialTilt: 23.4, yearDays: 20 };
+	for (const view of ["temperature", "light"]) {
+		controller.select(view);
+		snapshot(0, 100, { axialTilt: 0, yearDays: 20 });
+		const fixed = calls.lastColors;
+		const before = calls.colors;
+		snapshot(3, 100, { axialTilt: 0, yearDays: 20 });
+		assert.equal(calls.colors, before, `the ${view} view does not change without a tilt, so snapshots leave it alone`);
+		snapshot(4, 100, tilted);
+		assert.equal(calls.colors, before + 1, `the ${view} view follows the seasons with a tilt`);
+		assert.notDeepEqual(calls.lastColors, fixed, "and it shows the snapshot's conditions");
+		snapshot(5, 100, tilted);
+		assert.equal(calls.colors, before + 2);
+		snapshot(0, 100, { axialTilt: 0, yearDays: 20 });
+		assert.equal(calls.colors, before + 3, "an Apply to no tilt recolours once");
+		assert.deepEqual(calls.lastColors, fixed);
+		snapshot(1, 100, { axialTilt: 0, yearDays: 20 });
+		assert.equal(calls.colors, before + 3);
+	}
+});
+
+test("a Temperature view chosen before the first snapshot is drawn when it arrives, with or without a tilt", () => {
+	for (const params of [undefined, { axialTilt: 30, yearDays: 20 }]) {
+		const { snapshot, calls, controller } = createHarness();
+		controller.select("temperature");
+		assert.equal(calls.colors, 0, "there is no snapshot to say whether it follows the seasons yet");
+		snapshot(0, 10, params);
+		assert.equal(calls.colors, 1);
+	}
 });
 
 test("Show empty land recolours the empty land of the region view and leaves the biome view alone", () => {
@@ -112,4 +152,29 @@ test("Show empty land recolours the empty land of the region view and leaves the
 	assert.notDeepEqual(Array.from(on.slice(emptyLand * 3, emptyLand * 3 + 3)), Array.from(off.slice(emptyLand * 3, emptyLand * 3 + 3)));
 	controller.setShowEmptyLand(false);
 	assert.deepEqual(calls.lastColors, off);
+});
+
+test("the sun follows each snapshot's tick and the run's tilt and year length", () => {
+	const { snapshot, calls } = createHarness();
+	const near = (actual, expected) => actual.forEach((value, index) => assert.ok(Math.abs(value - expected[index]) < 1e-9, `${actual} vs ${expected}`));
+	snapshot(0, 10);
+	near(calls.sun.at(-1), getSunDirection(0, { axialTilt: 0, yearDays: 50 })); // a run without season settings uses the defaults
+	const params = { axialTilt: 23.4, yearDays: 20 };
+	snapshot(15, 10, params);
+	near(calls.sun.at(-1), getSunDirection(15, params));
+	snapshot(300, 10, params);
+	near(calls.sun.at(-1), getSunDirection(300, params));
+	assert.equal(calls.sun.length, 3);
+});
+
+test("at a high speed the sun stops turning and holds midday at the season's declination", () => {
+	const { snapshot, calls, clock } = createHarness();
+	const params = { axialTilt: 23.4, yearDays: 50 };
+	// 100 ticks a second, a snapshot every 100 ms, for 5 seconds.
+	for (let tick = 0; tick <= 500; tick += 10) {
+		clock.time = tick * 10;
+		snapshot(tick, 10, params, true);
+	}
+	const [x, y, z] = calls.sun.at(-1);
+	assert.ok(Math.abs(x) < 1e-6 && z > 0.9 && y > 0, `held over +z at the declination of tick 500, not ${[x, y, z]}`);
 });

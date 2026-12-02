@@ -223,7 +223,9 @@ test("resource fill is the stock as a fraction of capacity, and 0 where capacity
 
 test("the habitat model is independent of Three.js and of rendering", () => {
 	const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
-	assert.doesNotMatch(read("../src/utility/ecology/habitat.js"), /from\s+["']/);
+	const imports = [...read("../src/utility/ecology/habitat.js").matchAll(/from\s+["']([^"']+)["']/g)].map((match) => match[1]);
+	assert.deepEqual(imports, ["./seasons.js"]);
+	assert.doesNotMatch(read("../src/utility/ecology/seasons.js"), /from\s+["']/);
 	for (const path of [
 		"../src/utility/planet/createPlanet.js",
 		"../src/utility/planet/planetMeshData.js",

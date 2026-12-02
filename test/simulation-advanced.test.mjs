@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createHabitat, DEFAULT_RESOURCE_RATES, LIMIT_KINDS } from "../src/utility/ecology/habitat.js";
+import { DEFAULT_SEASON } from "../src/utility/ecology/seasons.js";
 import { createPopulation, DEFAULT_PRODUCER, getPopulationSummary, SPECIES_KINDS, stepPopulation } from "../src/utility/ecology/population.js";
 import { createSimulation } from "../src/utility/ecology/simulation.js";
 import { createSimulationController } from "../src/utility/ecology/simulationController.js";
@@ -35,10 +36,10 @@ function runTicks(params, ticks) {
 	simulation.step(ticks);
 	return simulation.snapshot();
 }
-const nonDefault = (setting) => (setting.kind === "count" ? 7 : setting.kind === "fraction" ? 0.37 : 3.5);
+const nonDefault = (setting) => ({ count: 7, fraction: 0.37, degrees: 23.4 })[setting.kind] ?? 3.5;
 
 test("advanced settings parse from the URL and round-trip through the canonical query string", () => {
-	assert.equal(ADVANCED_SETTINGS.length, 12);
+	assert.equal(ADVANCED_SETTINGS.length, 14);
 	for (const setting of ADVANCED_SETTINGS) {
 		const value = nonDefault(setting);
 		const parsed = parseSimulationParams(`?${QUERY}&${setting.name}=${value}`);
@@ -82,6 +83,8 @@ test("defaults come from the species preset and the habitat rates", () => {
 		waterSpread: 0.3,
 		nutrientRegeneration: 0.02,
 		nutrientSpread: 0.05,
+		axialTilt: 0,
+		yearDays: 50,
 	});
 });
 
@@ -95,6 +98,12 @@ test("invalid advanced settings throw a RangeError naming the setting", () => {
 		["mutationRate=", /^mutationRate must not be empty\.$/],
 		["waterSpread=nope", /^waterSpread must be a number from 0 to 1\.$/],
 		["nutrientRegeneration=-0.1", /^nutrientRegeneration must be a number from 0 to 1\.$/],
+		["axialTilt=-1", /^axialTilt must be a number from 0 to 90 degrees\.$/],
+		["axialTilt=90.5", /^axialTilt must be a number from 0 to 90 degrees\.$/],
+		["axialTilt=tilted", /^axialTilt must be a number from 0 to 90 degrees\.$/],
+		["yearDays=0", /^yearDays must be a positive integer\.$/],
+		["yearDays=12.5", /^yearDays must be a positive integer\.$/],
+		["yearDays=", /^yearDays must not be empty\.$/],
 	];
 	for (const [query, pattern] of invalid) {
 		assert.throws(() => parseSimulationParams(`?${QUERY}&${query}`), (error) => error instanceof RangeError && pattern.test(error.message), query);
@@ -115,6 +124,8 @@ test("the settings table agrees with the library's own names, defaults, and limi
 			for (const species of Object.keys(SPECIES_PRESETS)) {
 				assert.equal(defaultFor(setting, species), { ...DEFAULT_PRODUCER, ...SPECIES_PRESETS[species] }[setting.name]);
 			}
+		} else if (setting.group === "season") {
+			assert.equal(defaultFor(setting, "evolving"), DEFAULT_SEASON[setting.name]);
 		} else {
 			const [resource, rate] = setting.path;
 			assert.equal(setting.kind, "fraction");
@@ -129,10 +140,10 @@ test("the settings table agrees with the library's own names, defaults, and limi
 					return false;
 				}
 			})();
-			const { species, rates } = resolveRun({ ...BASE, [setting.name]: value });
+			const { species, rates, season } = resolveRun({ ...BASE, [setting.name]: value });
 			const libraryAccepts = (() => {
 				try {
-					createHabitat(world, rates);
+					createHabitat(world, rates, season);
 					createPopulation(world, { seed: 1, initialCount: 0, species });
 					return true;
 				} catch (error) {
@@ -150,8 +161,10 @@ test("advanced settings reach the species and the habitat", () => {
 	assert.deepEqual(resolveRun(params), {
 		species: { ...SPECIES_PRESETS.evolving, dispersalChance: 0.2, selectionStrength: 1, mutationRate: 0.3, maxPerCell: 20 },
 		rates: { water: { regeneration: 0.2 }, nutrients: { spread: 0.1 } },
+		season: {},
 	});
-	assert.deepEqual(resolveRun(BASE), { species: { ...SPECIES_PRESETS.evolving, dispersalChance: 0.2 }, rates: {} });
+	assert.deepEqual(resolveRun(BASE), { species: { ...SPECIES_PRESETS.evolving, dispersalChance: 0.2 }, rates: {}, season: {} });
+	assert.deepEqual(resolveRun({ ...BASE, axialTilt: 23.4, yearDays: 20 }).season, { axialTilt: 23.4, yearDays: 20 });
 
 	const run = resolveRun(params);
 	const habitat = createHabitat(world, run.rates);
@@ -252,6 +265,7 @@ test("limit kinds are pinned by literal values", () => {
 		fraction: { min: 0, max: 1 },
 		nonNegative: { min: 0, max: Infinity },
 		count: { min: 1, max: Infinity, integer: true },
+		degrees: { min: 0, max: 90 },
 	});
 	assert.deepEqual(Object.fromEntries(ADVANCED_SETTINGS.map(({ name, kind }) => [name, kind])), {
 		selectionStrength: "nonNegative",
@@ -266,6 +280,8 @@ test("limit kinds are pinned by literal values", () => {
 		waterSpread: "fraction",
 		nutrientRegeneration: "fraction",
 		nutrientSpread: "fraction",
+		axialTilt: "degrees",
+		yearDays: "count",
 	});
 	assert.deepEqual(SPECIES_KINDS, {
 		growthRate: "fraction",
@@ -313,6 +329,8 @@ test("a species change keeps species-independent values", () => {
 		waterSpread: "0.5",
 		nutrientRegeneration: "0.02",
 		nutrientSpread: "0.05",
+		axialTilt: "23.4",
+		yearDays: "50",
 	};
 	assert.deepEqual(refillForSpecies(shown, "evolving", "neutral"), { ...shown, selectionStrength: 0, mutationRate: 0 });
 	assert.deepEqual(refillForSpecies({ ...shown, selectionStrength: "0", mutationRate: "0" }, "neutral", "evolving"), {

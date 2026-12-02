@@ -10,7 +10,7 @@ const RATE_WINDOW_MS = 1000;
 /**
  * Handles `world` {input}, `configure` {params, requestId}, `reset`, `play`, `pause`, `step` {ticks}, `speed` {ticksPerSecond},
  * `stopWhen` {stop, stopAt, requestId} (changes the stop condition without restarting), and `inspect` {cellId} (a cell id, or null to stop) messages.
- * Every outcome is posted back as `snapshot` {params, appliedRequest, running, ticksPerSecond, stopped, extinctTick, summary, maxPerCell, groups, history, cells} or `error` {message, requestId};  `groups` is `{ regions, occupied, divergence }` (see `getGroupDivergence`); `cells` holds per-cell typed arrays indexed by cell id.
+ * Every outcome is posted back as `snapshot` {params, appliedRequest, running, ticksPerSecond, stopped, extinctTick, summary, maxPerCell, groups, history, conditions, cells} or `error` {message, requestId};  `groups` is `{ regions, occupied, divergence }` (see `getGroupDivergence`); `conditions` holds the seasonal `temperature` and `light` of every cell and `cells` the other per-cell typed arrays, all indexed by cell id.
  * `stopped` is `{ reason, tick }` when the last step ended on the stop condition (playback then pauses), else null; `extinctTick` is the tick the count first reached 0, or null.
  * `appliedRequest` is the running configure's `requestId`, an error's `requestId` that of the configure or stopWhen it rejects (else null); a rejected configure leaves the run as it was.
  * `history` is `{ start, columns }`, the run's history samples (see `runHistory.js`) from index `start` on that earlier snapshots did not carry; a configure the worker accepts, a reset, or a new world starts the history over, so the next snapshot has `start` 0.
@@ -40,13 +40,13 @@ export function createSimulationController({
 
 	function postSnapshot() {
 		lastPost = now();
-		const { params, stopped, extinctTick, summary, maxPerCell, groups, cells } = simulation.snapshot();
+		const { params, stopped, extinctTick, summary, maxPerCell, groups, conditions, cells } = simulation.snapshot();
 		const history = simulation.historySince(sentSamples);
 		sentSamples += history.columns.tick.length;
 		// The per-cell arrays are fresh copies, so their buffers move to the page without copying.
 		post(
-			{ type: "snapshot", params: { ...params, speed }, appliedRequest, running, ticksPerSecond, stopped, extinctTick, summary, maxPerCell, groups, history, cells },
-			Object.values(cells).map((array) => array.buffer)
+			{ type: "snapshot", params: { ...params, speed }, appliedRequest, running, ticksPerSecond, stopped, extinctTick, summary, maxPerCell, groups, history, conditions, cells },
+			[...Object.values(conditions), ...Object.values(cells)].map((array) => array.buffer)
 		);
 		if (inspected !== null) post({ type: "cell", ...simulation.inspectCell(inspected) });
 	}

@@ -28,7 +28,7 @@ export function createSimulation() {
 		if (world === null) throw new Error("No world has been loaded.");
 		if (params.seed !== world.seed) throw new RangeError(`The loaded world has seed ${world.seed}, not ${params.seed}.`);
 		const run = resolveRun(params);
-		const habitat = createHabitat(world, run.rates);
+		const habitat = createHabitat(world, run.rates, run.season);
 		const placement = startCellIds(params.start, world.cells.length) ?? undefined;
 		const population = createPopulation(world, { seed: params.seed, initialCount: params.founders, species: run.species, placement });
 		// `spent` marks a stop condition that has fired; `stopped` is why the last step stopped, or null.
@@ -111,6 +111,8 @@ export function createSimulation() {
 				summary: getPopulationSummary(population),
 				maxPerCell: population.species.maxPerCell,
 				groups: { regions: regions.regionCount, ...getGroupDivergence(population, regions.regionOfCell) },
+				// The habitat conditions that change with the season.
+				conditions: { temperature: Float32Array.from(habitat.conditions.temperature), light: Float32Array.from(habitat.conditions.light) },
 				cells: {
 					waterFill: getResourceFill(habitat, "water"),
 					nutrientFill: getResourceFill(habitat, "nutrients"),
