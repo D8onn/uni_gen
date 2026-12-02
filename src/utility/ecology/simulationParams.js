@@ -124,6 +124,15 @@ export function effectiveSettings(params) {
 	return Object.fromEntries(ADVANCED_SETTINGS.map((setting) => [setting.name, params[setting.name] ?? defaultFor(setting, params.species)]));
 }
 
+// `params` with the dispersal and every advanced setting set to the effective settings' values (the ones a saved run used), keeping only those that differ from today's defaults; the settings with no URL parameter (`maxAge`, `uptake`, the biomass thresholds, `founderTraits`, `maxOrganisms`) are not in the result.
+export function withEffectiveSettings(params, { species, rates, season }) {
+	const merged = { ...params, dispersal: species.dispersalChance };
+	for (const { name, group, path } of ADVANCED_SETTINGS) {
+		merged[name] = group === "species" ? species[name] : group === "season" ? season[name] : rates[path[0]][path[1]];
+	}
+	return validateSimulationParams(merged);
+}
+
 // The advanced values to show after the species changes: a setting whose default differs between the two species takes the new species' default; the rest keep the values shown.
 export function refillForSpecies(values, fromSpecies, toSpecies) {
 	return Object.fromEntries(

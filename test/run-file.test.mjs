@@ -3,7 +3,9 @@ import test from "node:test";
 import { createSimulation } from "../src/utility/ecology/simulation.js";
 import { createSimulationController } from "../src/utility/ecology/simulationController.js";
 import { extractSimulationInput } from "../src/utility/ecology/simulationInput.js";
-import { fingerprintWorld, RUN_FORMAT, RUN_VERSION, runFileName } from "../src/utility/ecology/runFile.js";
+import { createHabitat } from "../src/utility/ecology/habitat.js";
+import { createPopulation } from "../src/utility/ecology/population.js";
+import { fingerprintWorld, restoreHabitat, restorePopulation, RUN_FORMAT, RUN_VERSION, runFileName } from "../src/utility/ecology/runFile.js";
 import { formatStart } from "../src/utility/ecology/startArea.js";
 import { createGlobeMap } from "../src/utility/planet/createGlobeMap.js";
 
@@ -155,6 +157,32 @@ const REJECTED = [
 	["an id at or above the next id", tampered((file) => (file.population.nextId = 3)), /has an id/],
 	["a broken tally", tampered((file) => (file.population.totals.deaths.oldAge = "many")), /totals is malformed/],
 	["too few water stocks", tampered((file) => file.habitat.resources.water.pop()), /water stocks do not match/],
+	["a string water stock", tampered((file) => (file.habitat.resources.water[land[0]] = "0")), /water stock outside/],
+	["a null nutrient stock", tampered((file) => (file.habitat.resources.nutrients[land[1]] = null)), /nutrients stock outside/],
+	["a true stock", tampered((file) => (file.habitat.resources.water[land[2]] = true)), /water stock outside/],
+	["a negative stock", tampered((file) => (file.habitat.resources.water[land[3]] = -0.5)), /water stock outside/],
+	["a null trait", tampered((file) => (file.population.organisms.moistureOptimum[0] = null)), /organism 0 has a trait outside 0 to 1/],
+	["a string trait", tampered((file) => (file.population.organisms.temperatureOptimum[1] = "0.5")), /organism 1 has a trait outside 0 to 1/],
+	["a true trait", tampered((file) => (file.population.organisms.temperatureOptimum[2] = true)), /organism 2 has a trait outside 0 to 1/],
+	["a negative trait", tampered((file) => (file.population.organisms.moistureOptimum[3] = -0.01)), /organism 3 has a trait outside 0 to 1/],
+	["a string biomass", tampered((file) => (file.population.organisms.biomass[0] = "0.5")), /organism 0 has a biomass/],
+	["a null biomass", tampered((file) => (file.population.organisms.biomass[1] = null)), /organism 1 has a biomass/],
+	["more organisms in a cell than the species allows", tampered((file) => file.population.organisms.cellId.fill(land[0])), /more than 50 organisms in cell/],
+	["more last-tick dispersals than total", tampered((file) => (file.population.dispersals.lastTick = file.population.dispersals.total + 1)), /last-tick dispersals are more than/],
+	["an extinction tick while organisms live", tampered((file) => (file.stop.extinctTick = 10)), /stop-condition state is malformed/],
+	["no effective settings", tampered((file) => delete file.effective), /no effective/],
+	["effective settings that are not an object", tampered((file) => (file.effective = [])), /no effective/],
+	["a species setting left out", tampered((file) => delete file.effective.species.maxAge), /effective settings are incomplete/],
+	["an unknown species setting", tampered((file) => (file.effective.species.luck = 1)), /effective settings are incomplete/],
+	["no uptake", tampered((file) => (file.effective.species.uptake = null)), /effective settings are incomplete/],
+	["a missing habitat rate", tampered((file) => delete file.effective.rates.water.spread), /effective settings are incomplete/],
+	["a missing season", tampered((file) => delete file.effective.season), /effective settings are incomplete/],
+	["a string species setting", tampered((file) => (file.effective.species.growthRate = "0.2")), /effective settings are invalid: growthRate must/],
+	["a null maximum age", tampered((file) => (file.effective.species.maxAge = null)), /effective settings are invalid: maxAge must/],
+	["a species setting out of range", tampered((file) => (file.effective.species.mortalityChance = 2)), /effective settings are invalid: mortalityChance must/],
+	["a string uptake", tampered((file) => (file.effective.species.uptake.water = "0.05")), /effective settings are invalid: water uptake must/],
+	["a habitat rate out of range", tampered((file) => (file.effective.rates.nutrients.spread = -1)), /effective settings are invalid: nutrients spread must/],
+	["a string season setting", tampered((file) => (file.effective.season.yearDays = "5")), /effective settings are invalid: yearDays must/],
 	["a stock over capacity", tampered((file) => (file.habitat.resources.nutrients[land[0]] = 5)), /nutrients stock outside/],
 	["a history of the wrong length", tampered((file) => Object.values(file.history).forEach((column) => column.pop())), /history should have 5 samples/],
 	["a history with the wrong ticks", tampered((file) => (file.history.tick[1] = 11)), /column tick is malformed/],
@@ -266,4 +294,86 @@ test("the worker answers a rejected load with an error that names the request, a
 	assert.deepEqual(compared(after), compared(before));
 	harness.controller.handle({ type: "step", ticks: 1 });
 	assert.equal(harness.last("snapshot").summary.tick, 31);
+});
+
+test("the restore checks take only numbers: NaN, strings, null, booleans, and out-of-range values are all rejected", () => {
+	const population = () => createPopulation(world, { seed: SEED, initialCount: 0 });
+	const source = simulate();
+	source.step(10);
+	const { population: data, habitat: habitatData } = source.exportRun();
+	assert.doesNotThrow(() => restorePopulation(population(), structuredClone(data), 10));
+	for (const bad of [NaN, Infinity, -Infinity, "0.5", null, true, [0.5], -0.001, 1.001]) {
+		for (const trait of ["temperatureOptimum", "moistureOptimum"]) {
+			const copy = structuredClone(data);
+			copy.organisms[trait][0] = bad;
+			assert.throws(() => restorePopulation(population(), copy, 10), /organism 0 has a trait outside 0 to 1/, `${trait} ${String(bad)}`);
+		}
+	}
+	for (const bad of [NaN, Infinity, "1", null, false, -1]) {
+		const copy = structuredClone(data);
+		copy.organisms.biomass[0] = bad;
+		assert.throws(() => restorePopulation(population(), copy, 10), /organism 0 has a biomass/, String(bad));
+	}
+	const habitat = () => createHabitat(world, {}, { axialTilt: 23.4, yearDays: 5 });
+	assert.doesNotThrow(() => restoreHabitat(habitat(), structuredClone(habitatData), 10));
+	for (const bad of [NaN, Infinity, "0", null, true, [0], -0.001, 1.001]) {
+		for (const resource of ["water", "nutrients"]) {
+			const copy = structuredClone(habitatData);
+			copy.resources[resource][land[0]] = bad;
+			assert.throws(() => restoreHabitat(habitat(), copy, 10), new RegExp(`${resource} stock outside`), `${resource} ${String(bad)}`);
+		}
+	}
+});
+
+test("a file carries the effective settings and loads with them, whatever the defaults and presets are when it is loaded", () => {
+	const source = simulate();
+	source.step(40);
+	const file = source.exportRun();
+	assert.equal(file.effective.species.growthRate, 0.2);
+	assert.equal(file.effective.species.selectionStrength, 2); // from the evolving preset, not in params
+	assert.equal(file.params.selectionStrength, undefined);
+	assert.deepEqual(file.effective.season, { axialTilt: 23.4, yearDays: 5 });
+	assert.deepEqual(file.effective.rates, { water: { regeneration: 0.1, spread: 0.3 }, nutrients: { regeneration: 0.02, spread: 0.05 } });
+	assert.deepEqual(file.effective.species.uptake, { water: 0.05, nutrients: 0.02 });
+	assert.equal(file.effective.species.dispersalChance, 0.2);
+
+	// A file written when the code's defaults were different: its effective settings differ from today's defaults, and params say nothing of them.
+	const old = structuredClone(file);
+	Object.assign(old.effective.species, { growthRate: 0.3, selectionStrength: 5, maxAge: 7 });
+	old.effective.rates.water.regeneration = 0.4;
+	old.effective.season.yearDays = 9;
+	const text = JSON.stringify(old);
+	const resumed = simulate(null);
+	const params = resumed.importRun(text);
+	assert.equal(params.growthRate, 0.3, "the panel and URL show the run's value");
+	assert.equal(params.selectionStrength, 5);
+	assert.equal(params.waterRegeneration, 0.4);
+	assert.equal(params.yearDays, 9);
+	assert.equal(params.maxAge, undefined, "no setting for it");
+	assert.deepEqual(resumed.exportRun().effective, old.effective);
+	assert.deepEqual(resumed.snapshot().params, params);
+
+	const asSaved = simulate(null);
+	asSaved.importRun(JSON.stringify(file));
+	asSaved.step(60);
+	resumed.step(60);
+	assert.notDeepEqual(resumed.snapshot().summary, asSaved.snapshot().summary, "the old file's own settings drive the run");
+	assert.equal(resumed.snapshot().summary.count, 0, "organisms of 7 ticks' maximum age have all died by tick 100");
+
+	// Reset keeps the effective settings; saving again keeps them too.
+	resumed.reset();
+	assert.deepEqual(resumed.exportRun().effective, old.effective);
+	assert.equal(resumed.snapshot().summary.tick, 0);
+	const again = simulate(null);
+	again.importRun(saved(resumed));
+	assert.deepEqual(again.exportRun().effective, old.effective);
+});
+
+test("the dispersal in a file's settings is the effective one", () => {
+	const source = simulate();
+	source.step(5);
+	const file = source.exportRun();
+	file.params.dispersal = 0.9;
+	const resumed = simulate(null);
+	assert.equal(resumed.importRun(JSON.stringify(file)).dispersal, 0.2);
 });
