@@ -13,6 +13,7 @@ import {
 import { createHistory, HISTORY_INTERVAL, historyIncrement, recordSample } from "./runHistory.js";
 import { worldFromSimulationInput } from "./simulationInput.js";
 import { resolveRun, validateSimulationParams } from "./simulationParams.js";
+import { startCellIds } from "./startArea.js";
 import { assertStopSettable, STOP_REASON, stopHolds, validateStopCondition } from "./stopCondition.js";
 
 export { SPECIES_PRESETS } from "./simulationParams.js";
@@ -28,7 +29,8 @@ export function createSimulation() {
 		if (params.seed !== world.seed) throw new RangeError(`The loaded world has seed ${world.seed}, not ${params.seed}.`);
 		const run = resolveRun(params);
 		const habitat = createHabitat(world, run.rates, run.season);
-		const population = createPopulation(world, { seed: params.seed, initialCount: params.founders, species: run.species });
+		const placement = startCellIds(params.start, world.cells.length) ?? undefined;
+		const population = createPopulation(world, { seed: params.seed, initialCount: params.founders, species: run.species, placement });
 		// `spent` marks a stop condition that has fired; `stopped` is why the last step stopped, or null.
 		const regions = getDispersalRegions(population, habitat); // regions never change once the world is fixed
 		const history = createHistory();

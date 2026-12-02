@@ -3,6 +3,7 @@ import { DIVERGENCE_HELP, groupLines } from "./groupLines.js";
 import { createApplyTracker } from "./applyTracker.js";
 import { createHistoryCharts } from "./historyCharts.js";
 import { createDisclosure, createHelpDisclosure } from "./helpDisclosure.js";
+import { createStartAreaControl } from "./startAreaControl.js";
 import { LIMIT_KINDS } from "../utility/ecology/habitat.js";
 import { getViewLegend } from "../utility/planet/cellViews.js";
 import { needsStopAt, validateStopCondition } from "../utility/ecology/stopCondition.js";
@@ -13,6 +14,7 @@ import {
 	MAX_SPEED,
 	refillForSpecies,
 	SPECIES_NAMES,
+	readableQuery,
 	toSearchParams,
 	validateSimulationParams,
 } from "../utility/ecology/simulationParams.js";
@@ -44,12 +46,13 @@ function sum(values) {
  * Adds the panel to the page. `params` are the settings the simulation was started with, and `views`
  * is a view controller (`list` of views; `select(id)` applies one and returns its legend; `setShowEmptyLand` sets the region view's option; the organism markers
  * can be shown or hidden, and their size is reported through `onMarkers`).
+ * `planet` is the globe, where the start area is drawn (see `createStartAreaControl`); the drawn area is a draft until Apply, which writes it to the URL as `start`, and Reset or a rejected Apply put the applied area back.
  * Apply restarts the simulation with the entered settings, which count as applied once the worker reports running them; changing the seed reloads the page
  * because the globe is built for one seed. Reset restarts with the last applied settings, or with an Apply still in flight, which the worker runs first.
  */
-export function createSimulationPanel({ client, params, views }) {
+export function createSimulationPanel({ client, params, planet, views }) {
 	const tracker = createApplyTracker(params);
-	let lastUrlQuery = toSearchParams(params).toString(); // the page loads with this URL, so it is not rewritten until it changes
+	let lastUrlQuery = readableQuery(toSearchParams(params)); // the page loads with this URL, so it is not rewritten until it changes
 	let shownSpecies = params.species; // the species whose defaults the advanced fields were last filled from
 	let running = false;
 	let stopRequestId = null; // the latest stop-condition request, whose rejection puts the applied condition back in the row
@@ -91,6 +94,15 @@ export function createSimulationPanel({ client, params, views }) {
 		element("div", { text: "Stop when", style: "margin-bottom: 2px;" }),
 		element("div", { style: "display: flex; gap: 6px;" }, [stopSelect, stopAtInput]),
 	]);
+
+	const startArea = createStartAreaControl({
+		planet,
+		urlLength(start) {
+			const query = toSearchParams(tracker.applied());
+			query.set("start", start);
+			return `${window.location.pathname}?${readableQuery(query)}`.length;
+		},
+	});
 
 	const playButton = element("button", { type: "button", text: "Play", style: BUTTON_STYLE });
 	const stepButton = element("button", { type: "button", text: "Step", style: BUTTON_STYLE });
@@ -157,6 +169,7 @@ export function createSimulationPanel({ client, params, views }) {
 		...fields,
 		advanced,
 		stopRow,
+		startArea.node,
 		rows(playButton, stepButton),
 		applyBar,
 		stats,
@@ -188,10 +201,11 @@ export function createSimulationPanel({ client, params, views }) {
 		syncStopInput();
 	}
 
-	function showParams(values) {
+	function showParams(values, { drawStart = true } = {}) {
 		for (const [name, input] of Object.entries(inputs)) input.value = values[name];
 		showAdvanced(effectiveSettings(values));
 		showStop(values);
+		if (drawStart) startArea.show(values.start);
 		shownSpecies = values.species;
 	}
 
@@ -214,11 +228,12 @@ export function createSimulationPanel({ client, params, views }) {
 			entered[name] = Number(value);
 		}
 		Object.assign(entered, readStop());
+		entered.start = startArea.read();
 		return validateSimulationParams(entered);
 	}
 
 	function updateUrl(values) {
-		const query = toSearchParams(values).toString();
+		const query = readableQuery(toSearchParams(values));
 		if (query === lastUrlQuery) return;
 		lastUrlQuery = query;
 		window.history.replaceState(null, "", `${window.location.pathname}?${query}`);
@@ -238,12 +253,14 @@ export function createSimulationPanel({ client, params, views }) {
 		attempt(() => {
 			const next = readParams();
 			if (next.seed !== tracker.applied().seed) {
-				window.location.assign(`${window.location.pathname}?${toSearchParams(next)}`);
+				const { start: _start, ...forNewWorld } = next; // an area names cells of the old globe
+				window.location.assign(`${window.location.pathname}?${readableQuery(toSearchParams(forNewWorld))}`);
 				return;
 			}
 			client.configure(next, tracker.apply(next));
 		});
 	});
+	inputs.seed.addEventListener("change", () => startArea.clear()); // the area belongs to one seed's globe
 	// Choosing a species fills the advanced settings whose default depends on the species with its defaults, without applying them.
 	inputs.species.addEventListener("change", () => {
 		const shown = Object.fromEntries(Object.entries(advancedInputs).map(([name, input]) => [name, input.value]));
@@ -300,10 +317,15 @@ export function createSimulationPanel({ client, params, views }) {
 
 	showLegend(getViewLegend(viewSelect.value));
 	showViewHelp(viewSelect.value);
-	showParams(tracker.applied());
+	showParams(tracker.applied(), { drawStart: false }); // the URL's area is drawn once the worker has accepted it (it may name water)
+	let startDrawn = false;
 	client.subscribe((event) => {
 		if (event.type === "snapshot") {
 			if (tracker.snapshot(event)) message.textContent = "";
+			if (!startDrawn) {
+				startDrawn = true;
+				startArea.show(tracker.applied().start);
+			}
 			updateUrl(tracker.applied());
 			render(event);
 			historyCharts.update(event.history); // after render, so a history gap (it throws) cannot freeze the stats

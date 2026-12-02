@@ -50,7 +50,7 @@ async function createWorldFromUrl() {
 	const planet = await createPlanet({ poleToPoleCells: 80, seed: params.seed });
 	client.setWorld(extractSimulationInput(planet.world));
 	client.configure(params);
-	createSimulationPanel({ client, params, views: createViewController({ planet, client }) });
+	createSimulationPanel({ client, params, planet, views: createViewController({ planet, client }) });
 	createCellInspector({ planet, client });
 	return planet;
 }
