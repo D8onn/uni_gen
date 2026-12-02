@@ -9,6 +9,7 @@ const TEXT_COLOR = "#dfeaf2";
 const GRID_COLOR = "rgba(223, 234, 242, 0.15)";
 const TEMPERATURE_COLOR = "#ff8a6b";
 const MOISTURE_COLOR = "#6bb6ff";
+const REVOKE_DELAY_MS = 10000;
 export const CSV_FILENAME = "uni-gen-run-history.csv";
 
 // Each chart plots history columns against the tick; divergence is a share, so its axis starts at 0.
@@ -45,7 +46,7 @@ function download(text, filename) {
 	document.body.append(link);
 	link.click();
 	link.remove();
-	URL.revokeObjectURL(url);
+	setTimeout(() => URL.revokeObjectURL(url), REVOKE_DELAY_MS); // revoking right after click can cancel the download in some browsers
 }
 
 function createChart({ title, series, floor = false }) {

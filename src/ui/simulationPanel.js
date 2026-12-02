@@ -305,8 +305,8 @@ export function createSimulationPanel({ client, params, views }) {
 		if (event.type === "snapshot") {
 			if (tracker.snapshot(event)) message.textContent = "";
 			updateUrl(tracker.applied());
-			historyCharts.update(event.history);
 			render(event);
+			historyCharts.update(event.history); // after render, so a history gap (it throws) cannot freeze the stats
 		} else {
 			// The worker rejected the pending Apply, so it keeps the applied settings and so do the inputs.
 			if (event.type === "error" && tracker.failed(event.requestId)) showParams(tracker.applied());

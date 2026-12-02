@@ -83,7 +83,7 @@ Each snapshot carries only the samples the page has not received yet (`history`:
 
 The panel draws three small [uPlot](https://github.com/leeoniya/uPlot) line charts that update with every snapshot: **Organisms**, **Mean traits** (temperature and moisture optimum), and **Divergence** (between regions, T and M). **Export CSV** downloads the same series as `uni-gen-run-history.csv`: a header row of the column names above, one row per sample, `\n` line endings, and an empty value for a null.
 
-Memory: a sample is 8 numbers, measured at about 75 to 100 bytes of JavaScript heap in Node (columns are plain arrays), and the worker and the page each hold a copy, so a million ticks (100,000 samples) take about 10 MB in each. Recording a sample takes about 5 ms at 12,000 organisms (the divergence about 3 ms of it), once per 10 ticks against a tick of 8 to 10 ms, so about 5 to 6% of the worker's tick time.
+Memory: a sample is 8 values, kept in plain arrays that the worker and the page each hold a copy of. Measured on Node's V8 heap with the samples of a real 12,000-organism run, a sample takes about 73 bytes while every value is a number, about 105 once a divergence column has held a null, and up to about 140 once the mean columns have too (V8 stores a column that holds null as boxed numbers). A million ticks (100,000 samples) therefore take 7 to 14 MB in each copy. Recording a sample takes about 1.1 ms at 12,000 organisms, once per 10 ticks against a tick of about 3 ms (best of 200 on a quiet core), so about 4% of the worker's tick time; on a loaded machine the medians were 3.6 to 4.8 ms against 7 to 9 ms, 5 to 6%.
 
 ### Inspecting a cell
 
