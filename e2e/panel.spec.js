@@ -9,7 +9,7 @@ const panel = (page) => page.locator("section", { has: page.getByText("Simulatio
 test("the app loads without console errors", async ({ page }) => {
 	const errors = await openApp(page);
 	await expect(stats(page)).toContainText("Organisms   300");
-	await expect(page.locator("canvas")).toBeVisible();
+	await expect(page.locator("canvas[data-engine]")).toBeVisible(); // the globe; the history charts are canvases too
 	await page.waitForTimeout(500);
 	expect(errors).toEqual([]);
 });
