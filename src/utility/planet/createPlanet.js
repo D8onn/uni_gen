@@ -96,7 +96,10 @@ export async function createPlanet({
 		setTreesVisible: (visible) => (trees.visible = visible),
 		// Shows one marker per group (`{ cellId, organisms, cells }`, see `placeMarkers`) sized for `unit` organisms; markers glide to their new cells and each one stands for its group.
 		setMarkers: markers.set,
-		setMarkersVisible: (visible) => (markers.mesh.visible = visible),
+		setMarkersVisible(visible) {
+			markers.mesh.visible = visible;
+			groupCells.setEnabled(visible); // a selected group's patch goes with its marker
+		},
 		// Calls `listener(cellId)` when the terrain is clicked, with null for a click that misses it; a drag is not a click. A click on a visible marker is not a terrain click. Returns a function that stops listening.
 		onCellClick: clicks.onClick,
 		// Calls `listener(group)` with the group (see `placeMarkers`) of the visible marker that is clicked, unless the terrain hides it. Returns a function that stops listening.
@@ -216,6 +219,7 @@ function addCellOverlay(scene, { positions, cellVertexStart }, { color, opacity,
 		mesh.visible = enabled && geometry.index.count > 0;
 	}
 	return {
+		mesh,
 		setEnabled(on) {
 			enabled = on;
 			refresh();

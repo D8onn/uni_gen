@@ -1,6 +1,6 @@
 // Hovering a cell, clicking an organism marker, and the inspector keeping a text selection while the simulation runs.
 import { expect, test } from "@playwright/test";
-import { aimAt, inspector, openApp, readNumber } from "./helpers.js";
+import { aimAt, inspector, openApp, readNumber, stats } from "./helpers.js";
 
 const tooltip = (page) => page.getByRole("tooltip");
 const anchor = (page) => page.locator("[data-hover-anchor]");
@@ -65,21 +65,71 @@ test("a marker click shows its group, a hidden marker is not clickable, and terr
 	expect(errors).toEqual([]);
 });
 
-test("a text selection in the inspector survives the ticks while the values update", async ({ page }) => {
+/** Stores the text node of the value in the inspector row with this label as `globalThis.__values[label]`; returns the value's text. */
+const rowValue = (page, label) =>
+	page.evaluate((label) => {
+		const row = [...document.querySelectorAll("section div")].find((div) => div.children.length === 2 && div.firstChild.textContent === label);
+		globalThis.__values ??= {};
+		globalThis.__values[label] = row.lastChild.firstChild;
+		return row.lastChild.textContent;
+	}, label);
+
+/** Selects from the start of `from`'s value text to the end of `to`'s with the DOM calls a mouse drag or double-click makes (boundaries inside text nodes). */
+const selectValues = (page, from, to) =>
+	page.evaluate(([from, to]) => {
+		const [start, end] = [globalThis.__values[from], globalThis.__values[to]];
+		getSelection().setBaseAndExtent(start, 0, end, end.data.length);
+	}, [from, to]);
+
+const readSelection = (page) => page.evaluate(() => ({ text: getSelection().toString(), collapsed: getSelection().isCollapsed }));
+
+test("text selected in a value that changes every tick keeps its text, and the values go on once it is cleared", async ({ page }) => {
 	await openApp(page, "?seed=42&founders=2000&speed=20");
 	const { x, y } = await aimAt(page, 4000);
 	await page.mouse.click(x, y);
 	await expect(inspector(page)).toContainText("Cell 4000:");
-	const tickRow = inspector(page).locator("div", { has: page.getByText("Tick", { exact: true }) }).last();
-	await tickRow.evaluate((row) => {
-		globalThis.__row = row;
-		getSelection().selectAllChildren(row);
-	});
-	const before = await readNumber(inspector(page), "Tick");
+	const ticks = () => readNumber(inspector(page), "Tick");
+	const playedTicks = () => readNumber(stats(page), "Tick");
 
+	await expect(inspector(page)).toContainText("Water"); // the worker's answer has arrived
+	// The tick number alone, as a double-click selects it.
+	const tick = await rowValue(page, "Tick");
+	await rowValue(page, "Water");
+	await selectValues(page, "Tick", "Tick");
 	await page.getByRole("button", { name: "Play", exact: true }).click();
-	await expect.poll(() => readNumber(inspector(page), "Tick")).toBeGreaterThan(before + 5);
-	const selection = await page.evaluate(() => ({ text: getSelection().toString(), collapsed: getSelection().isCollapsed, kept: globalThis.__row.isConnected && getSelection().anchorNode === globalThis.__row }));
-	expect(selection.kept && !selection.collapsed, "the selection is still on the row").toBe(true);
-	expect(selection.text).toMatch(/^Tick\s*\d+$/);
+	const started = await playedTicks();
+	await expect.poll(playedTicks).toBeGreaterThan(started + 5);
+	expect(await readSelection(page), "the tick value is still selected").toEqual({ text: tick, collapsed: false });
+
+	// A drag from the water stock through the tick, across values that change.
+	await page.evaluate(() => getSelection().removeAllRanges());
+	await expect.poll(async () => (await ticks()) > Number(tick)).toBe(true); // the values go on once the selection is cleared
+	const dragged = await rowValue(page, "Tick");
+	const water = await rowValue(page, "Water");
+	await selectValues(page, "Water", "Tick");
+	const held = (await readSelection(page)).text;
+	expect(held).toContain(water);
+	expect(held).toContain(dragged);
+	const afterDrag = await playedTicks();
+	await expect.poll(playedTicks).toBeGreaterThan(afterDrag + 5);
+	expect(await readSelection(page), "the dragged text is intact, last value included").toEqual({ text: held, collapsed: false });
+
+	// Clearing the selection lets the held values catch up while the run continues.
+	await page.evaluate(() => getSelection().removeAllRanges());
+	const cleared = await ticks();
+	expect(cleared).toBeGreaterThan(Number(dragged));
+	await expect.poll(ticks).toBeGreaterThan(cleared);
+});
+
+test("hiding the markers hides a selected group's patch, and showing them brings it back", async ({ page }) => {
+	await openApp(page);
+	const { x, y } = await aimAtMarker(page);
+	await page.mouse.click(x, y);
+	await expect(inspector(page)).toContainText("Marker: 100 organisms");
+	const patchShown = () => page.evaluate(() => globalThis.__e2e.groupPatch.visible);
+	expect(await patchShown()).toBe(true);
+	await page.getByLabel("Organisms", { exact: false }).last().uncheck();
+	expect(await patchShown()).toBe(false);
+	await page.getByLabel("Organisms", { exact: false }).last().check();
+	expect(await patchShown()).toBe(true);
 });

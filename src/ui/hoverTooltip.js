@@ -3,7 +3,7 @@ import { describeHover, placeTooltip } from "./hoverDescription.js";
 
 const BOX_STYLE = `
 	position: fixed; left: 0; top: 0; padding: 6px 8px; box-sizing: border-box; display: none; pointer-events: none; z-index: 5;
-	font: 12px/1.4 monospace; color: #dfeaf2; background: rgba(7, 17, 26, 0.92); border: 1px solid #2c4258; border-radius: 4px;
+	font: 12px/1.4 monospace; white-space: pre; color: #dfeaf2; background: rgba(7, 17, 26, 0.92); border: 1px solid #2c4258; border-radius: 4px;
 `;
 const SVG_STYLE = "position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 4; display: none;";
 const SVG = "http://www.w3.org/2000/svg";
@@ -28,8 +28,12 @@ export function createHoverTooltip({ planet, client, views }) {
 	const leader = svgElement("svg", {});
 	leader.style.cssText = SVG_STYLE;
 	leader.append(line, dot);
+	const text = document.createTextNode("");
+	box.append(text);
 	document.body.append(leader, box);
 	let hovered = null; // { cellId, x, y }
+	let size = { width: 0, height: 0 };
+	let shape = ""; // the line count and longest line `size` was measured for; the font is monospace, so the same shape is the same size
 
 	function hide() {
 		hovered = null;
@@ -39,13 +43,16 @@ export function createHoverTooltip({ planet, client, views }) {
 	function show() {
 		const { cellId, x, y } = hovered;
 		const { title, rows } = describeHover(planet.world.cells[cellId], views.hoverData(cellId));
-		const text = [title, ...rows.map(([label, value]) => `${label.padEnd(12)}${value}`)].join("\n");
-		if (box.textContent !== text) {
-			box.textContent = text;
-			box.style.whiteSpace = "pre";
-		}
+		const lines = [title, ...rows.map(([label, value]) => `${label.padEnd(12)}${value}`)];
+		const content = lines.join("\n");
+		if (text.data !== content) text.data = content;
 		box.style.display = leader.style.display = "block";
-		const { left, top, corner } = placeTooltip({ x, y }, { width: box.offsetWidth, height: box.offsetHeight }, { width: innerWidth, height: innerHeight });
+		const nextShape = `${lines.length}x${Math.max(...lines.map((line) => line.length))}`;
+		if (nextShape !== shape) {
+			shape = nextShape;
+			size = { width: box.offsetWidth, height: box.offsetHeight }; // the only read that forces a layout
+		}
+		const { left, top, corner } = placeTooltip({ x, y }, size, { width: innerWidth, height: innerHeight });
 		box.style.transform = `translate(${left}px, ${top}px)`;
 		line.setAttribute("x1", x);
 		line.setAttribute("y1", y);

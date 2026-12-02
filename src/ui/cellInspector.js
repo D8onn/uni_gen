@@ -1,6 +1,6 @@
 // Panel for the clicked cell (its world data and, from the worker, its habitat and organisms) or the clicked marker's group, kept current as ticks advance.
 import { describeCell } from "./cellDescription.js";
-import { setText, syncChildren } from "./inPlace.js";
+import { dropSelectionIn, setText, syncChildren } from "./inPlace.js";
 import { createInspection, shouldClearOnKey } from "./inspection.js";
 import { describeGroup, followGroup } from "./markerGroups.js";
 
@@ -28,7 +28,7 @@ function element(tag, { style, text, ...properties } = {}, children = []) {
  * the worker is asked to inspect it (`client.inspect`), and the panel updates with each `cell` message that follows every snapshot.
  * Clicking a marker selects its group instead (`planet.onMarkerClick`): the panel shows its organism count and patch, the planet tints the patch's cells,
  * and `views.onMarkers` moves the selection to the group that continues it after each snapshot (see `followGroup`), clearing it when none does.
- * The panel is built once and its text is changed in place (see `setText` and `syncChildren`), so text the user has selected stays selected, and copyable, while the simulation runs.
+ * The panel is built once and its text is changed in place (see `setText` and `syncChildren`), so text the user has selected stays selected, and copyable, while the simulation runs: a selected value keeps its text (the rest of the panel goes on updating) until the selection is cleared.
  */
 export function createCellInspector({ planet, client, views }) {
 	const inspection = createInspection({ planet, client });
@@ -57,6 +57,7 @@ export function createCellInspector({ planet, client, views }) {
 	function selectCell(cellId) {
 		if (!inspection.select(cellId)) return; // the same cell again: keep showing its details
 		panel.style.display = cellId === null ? "none" : "block";
+		dropSelectionIn(panel);
 		if (cellId !== null) render(null);
 	}
 
@@ -72,6 +73,7 @@ export function createCellInspector({ planet, client, views }) {
 		group = next;
 		planet.setGroupCells(next.cells);
 		panel.style.display = "block";
+		dropSelectionIn(panel);
 		showDescription(describeGroup(next, planet.world));
 	}
 
