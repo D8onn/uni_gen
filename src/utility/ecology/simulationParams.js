@@ -2,6 +2,7 @@
 import { createRandomSeed } from "../planet/seededRandom.js";
 import { DEFAULT_RESOURCE_RATES, describeLimit, isWithinLimit } from "./habitat.js";
 import { DEFAULT_PRODUCER, EVOLVING_PRODUCER, SPECIES_KINDS } from "./population.js";
+import { validateStart } from "./startArea.js";
 import { validateStopCondition } from "./stopCondition.js";
 
 export const SPECIES_NAMES = ["evolving", "neutral"];
@@ -63,6 +64,7 @@ export function validateSimulationParams(params) {
 		if (value !== defaultFor(setting, species)) clean[setting.name] = value;
 	}
 	Object.assign(clean, validateStopCondition(params.stop, params.stopAt, { founders })); // `none`, the default, adds no keys
+	Object.assign(clean, validateStart(params.start)); // `random`, the default, adds no key
 	return clean;
 }
 
@@ -78,6 +80,7 @@ export function parseSimulationParams(search, { randomSeed = createRandomSeed } 
 	}
 	if (query.has("species")) params.species = query.get("species");
 	if (query.has("stop")) params.stop = query.get("stop");
+	if (query.has("start")) params.start = query.get("start");
 	params.seed ??= randomSeed();
 	return validateSimulationParams(params);
 }
@@ -85,6 +88,11 @@ export function parseSimulationParams(search, { randomSeed = createRandomSeed } 
 // The query string that reproduces `params`: the five basic settings, then each advanced setting that differs from its default.
 export function toSearchParams(params) {
 	return new URLSearchParams(validateSimulationParams(params));
+}
+
+// `query` as a string with `:` and `,` left readable (as in `start=cells:10-20,33`); both load the same.
+export function readableQuery(query) {
+	return query.toString().replaceAll("%3A", ":").replaceAll("%2C", ",");
 }
 
 // The species overrides and habitat rates that `createPopulation` and `createHabitat` take for validated `params`.
