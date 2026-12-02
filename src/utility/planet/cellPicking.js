@@ -57,32 +57,6 @@ export function intersectSphere(origin, direction, radius) {
 }
 
 /**
- * Finds cells from their centres (`cells` with a unit-vector `center`) without touching the mesh. `nearest(point)` is the id of
- * the cell whose centre is closest to the direction of `point` from the planet's centre (the first on a tie), and `pick(origin, direction, radius)` applies it
- * to where a ray meets the sphere, returning null when the ray misses. One dot product per cell, so about 10,000 cells cost well under a millisecond.
- */
-export function createCellFinder(cells) {
-	const centers = new Float64Array(cells.length * 3);
-	cells.forEach(({ center }, index) => centers.set(center, index * 3));
-	function nearest([x, y, z]) {
-		let best = -1;
-		let bestScore = -Infinity;
-		for (let index = 0, offset = 0; index < cells.length; index++, offset += 3) {
-			const score = centers[offset] * x + centers[offset + 1] * y + centers[offset + 2] * z;
-			if (score > bestScore) [best, bestScore] = [index, score];
-		}
-		return cells[best].id;
-	}
-	return {
-		nearest,
-		pick(origin, direction, radius) {
-			const hit = intersectSphere(origin, direction, radius);
-			return hit === null ? null : nearest(hit.point);
-		},
-	};
-}
-
-/**
  * The group a ray points at, or null. `markers` are the drawn markers as `{ direction, height, radius, group }` (a marker without a `group`, such as one
  * shrinking away, is skipped; `direction` need not be a unit vector). The nearest marker the ray meets in front of `blockedAt` counts, the distance at which
  * the terrain hides everything behind it (the default is no terrain).

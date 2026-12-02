@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { createControls, createRenderer } from "../sceneHelpers.js";
-import { createCellFinder, createClickDetector, getCellOfTriangle, pickMarkerGroup } from "./cellPicking.js";
+import { createClickDetector, getCellOfTriangle, pickMarkerGroup } from "./cellPicking.js";
 import { computeCellColors } from "./cellViews.js";
 import { createGlobeMap } from "./createGlobeMap.js";
 import { createHoverTracker } from "./hoverTracker.js";
@@ -68,8 +68,9 @@ export async function createPlanet({
 	const selection = addSelection(scene, globe, cellMesh);
 	const startArea = addCellOverlay(scene, cellMesh, { color: 0xb45cff, opacity: 0.5, lift: START_AREA_LIFT, shown: false });
 	const groupCells = addCellOverlay(scene, cellMesh, { color: 0xffe066, opacity: 0.6, lift: GROUP_LIFT, shown: true });
-	const clicks = addCellClicks({ renderer, camera, controls, terrain: surface.mesh, cellVertexStart: cellMesh.cellVertexStart, markers });
-	hover = addHover({ renderer, camera, controls, globe });
+	const terrainPicker = createTerrainPicker({ renderer, camera, terrain: surface.mesh, cellVertexStart: cellMesh.cellVertexStart });
+	const clicks = addCellClicks({ renderer, controls, picker: terrainPicker, markers });
+	hover = addHover({ renderer, camera, controls, globe, picker: terrainPicker });
 	surface.setCellColors(computeCellColors("biome", { world: globe }));
 
 	const { sun } = addLighting(scene);
@@ -106,8 +107,8 @@ export async function createPlanet({
 		onMarkerClick: clicks.onMarkerClick,
 		// Tints the cells in `cellIds` (the patch of a selected group); an empty list clears it.
 		setGroupCells: groupCells.set,
-		// Calls `listener(null)`, or `listener({ cellId, x, y })` for the cell nearest to where the mouse pointer's ray meets the sphere of the planet's radius, with the cell
-		// centre's page position as `x` and `y`. It is checked once per frame at most, never raycasts the terrain, and is null while orbiting or drawing a start area, and after the camera moves
+		// Calls `listener(null)`, or `listener({ cellId, x, y })` for the cell a click at the mouse pointer would select (the same terrain raycast), with the cell
+		// centre's page position as `x` and `y`. It is checked once per frame at most, and is null while orbiting or drawing a start area, and after the camera moves
 		// until the pointer moves again. Returns a function that stops listening.
 		onHover: hover.onChange,
 		// Outlines and tints one cell as selected; null clears it.
@@ -237,28 +238,40 @@ function addCellOverlay(scene, { positions, cellVertexStart }, { color, opacity,
 	};
 }
 
-// Reports which cell a click on the terrain lands on, using the cell mesh's vertex ranges to name the triangle's cell, or the group of a visible marker the click lands on first; in paint mode, reports each drag instead.
-function addCellClicks({ renderer, camera, controls, terrain, cellVertexStart, markers }) {
+// The one way the page finds the terrain under a pointer position, so a click and a hover name the same cell for the same pixel: a raycast against the terrain mesh,
+// the triangle it hits mapped to its cell through the mesh's vertex ranges. `hit` leaves the ray it cast on `raycaster`, which the marker test reuses.
+function createTerrainPicker({ renderer, camera, terrain, cellVertexStart }) {
 	const canvas = renderer.domElement;
 	const raycaster = new THREE.Raycaster();
 	const pointer = new THREE.Vector2();
+	function hit(clientX, clientY) {
+		const bounds = canvas.getBoundingClientRect();
+		pointer.set(((clientX - bounds.left) / bounds.width) * 2 - 1, -((clientY - bounds.top) / bounds.height) * 2 + 1);
+		raycaster.setFromCamera(pointer, camera);
+		return raycaster.intersectObject(terrain, false)[0];
+	}
+	const cellOf = (found) => getCellOfTriangle(cellVertexStart, found.faceIndex);
+	return {
+		raycaster,
+		hit,
+		cellOf,
+		cellAt(clientX, clientY) {
+			const found = hit(clientX, clientY);
+			return found ? cellOf(found) : null;
+		},
+	};
+}
+
+// Reports which cell a click on the terrain lands on, or the group of a visible marker the click lands on first; in paint mode, reports each drag instead.
+function addCellClicks({ renderer, controls, picker, markers }) {
+	const canvas = renderer.domElement;
 	const detector = createClickDetector();
 	const listeners = new Set();
 	const markerListeners = new Set();
 	let paint = null; // the handler while drawing
 	let dragging = false;
 	let shift = false; // Shift as the drag began
-	// The terrain hit under the pointer, or undefined; it also aims the raycaster, whose ray the marker test then uses.
-	function terrainHit(event) {
-		const bounds = canvas.getBoundingClientRect();
-		pointer.set(((event.clientX - bounds.left) / bounds.width) * 2 - 1, -((event.clientY - bounds.top) / bounds.height) * 2 + 1);
-		raycaster.setFromCamera(pointer, camera);
-		return raycaster.intersectObject(terrain, false)[0];
-	}
-	function cellAt(event) {
-		const hit = terrainHit(event);
-		return hit ? getCellOfTriangle(cellVertexStart, hit.faceIndex) : null;
-	}
+	const cellAt = (event) => picker.cellAt(event.clientX, event.clientY);
 	function finishDrag(event) {
 		if (!dragging) return;
 		dragging = false;
@@ -285,14 +298,14 @@ function addCellClicks({ renderer, camera, controls, terrain, cellVertexStart, m
 	canvas.addEventListener("pointerup", (event) => {
 		if (dragging) return finishDrag(event);
 		if (paint !== null || !detector.up({ x: event.clientX, y: event.clientY, button: event.button })) return;
-		const hit = terrainHit(event);
-		const { origin, direction } = raycaster.ray;
+		const hit = picker.hit(event.clientX, event.clientY);
+		const { origin, direction } = picker.raycaster.ray;
 		const group = markers.pick(origin.toArray(), direction.toArray(), hit ? hit.distance : Infinity);
 		if (group !== null) {
 			for (const listener of markerListeners) listener(group);
 			return;
 		}
-		const cellId = hit ? getCellOfTriangle(cellVertexStart, hit.faceIndex) : null;
+		const cellId = hit ? picker.cellOf(hit) : null;
 		for (const listener of listeners) listener(cellId);
 	});
 	return {
@@ -313,22 +326,11 @@ function addCellClicks({ renderer, camera, controls, terrain, cellVertexStart, m
 	};
 }
 
-// Reports the cell under the mouse pointer for a tooltip: the cell centre nearest to where the pointer's ray meets the sphere at the planet's radius (see `createCellFinder`), judged once per frame by `flush`.
-function addHover({ renderer, camera, controls, globe }) {
+// Reports the cell under the mouse pointer for a tooltip: the cell a click at the same pixel would select (the terrain raycast of `createTerrainPicker`), judged once per frame by `flush`.
+function addHover({ renderer, camera, controls, globe, picker }) {
 	const canvas = renderer.domElement;
-	const raycaster = new THREE.Raycaster();
-	const pointer = new THREE.Vector2();
-	const finder = createCellFinder(globe.cells);
 	const listeners = new Set();
-	const tracker = createHoverTracker({
-		pick(x, y) {
-			const bounds = canvas.getBoundingClientRect();
-			pointer.set(((x - bounds.left) / bounds.width) * 2 - 1, -((y - bounds.top) / bounds.height) * 2 + 1);
-			raycaster.setFromCamera(pointer, camera);
-			const { origin, direction } = raycaster.ray;
-			return finder.pick(origin.toArray(), direction.toArray(), globe.radius);
-		},
-	});
+	const tracker = createHoverTracker({ pick: picker.cellAt });
 	const mouseLike = (event) => event.pointerType !== "touch";
 	canvas.addEventListener("pointermove", (event) => mouseLike(event) && tracker.move(event.clientX, event.clientY));
 	canvas.addEventListener("pointerdown", (event) => mouseLike(event) && tracker.press());

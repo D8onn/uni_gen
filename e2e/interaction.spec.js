@@ -104,20 +104,20 @@ test("text selected in a value that changes every tick keeps its text, and the v
 	// A drag from the water stock through the tick, across values that change.
 	await page.evaluate(() => getSelection().removeAllRanges());
 	await expect.poll(async () => (await ticks()) > Number(tick)).toBe(true); // the values go on once the selection is cleared
-	const dragged = await rowValue(page, "Tick");
-	const water = await rowValue(page, "Water");
+	await rowValue(page, "Tick"); // the nodes are the same ones, but the run is going, so take the text from the selection itself
+	await rowValue(page, "Water");
 	await selectValues(page, "Water", "Tick");
 	const held = (await readSelection(page)).text;
-	expect(held).toContain(water);
-	expect(held).toContain(dragged);
+	expect(held).toMatch(/of[\s\S]*Tick\s+\d+$/); // from the water stock through the tick's value
 	const afterDrag = await playedTicks();
 	await expect.poll(playedTicks).toBeGreaterThan(afterDrag + 5);
 	expect(await readSelection(page), "the dragged text is intact, last value included").toEqual({ text: held, collapsed: false });
 
 	// Clearing the selection lets the held values catch up while the run continues.
 	await page.evaluate(() => getSelection().removeAllRanges());
+	const dragged = Number(held.match(/(\d+)$/)[1]);
+	await expect.poll(ticks).toBeGreaterThan(dragged);
 	const cleared = await ticks();
-	expect(cleared).toBeGreaterThan(Number(dragged));
 	await expect.poll(ticks).toBeGreaterThan(cleared);
 });
 
@@ -132,4 +132,45 @@ test("hiding the markers hides a selected group's patch, and showing them brings
 	expect(await patchShown()).toBe(false);
 	await page.getByLabel("Organisms", { exact: false }).last().check();
 	expect(await patchShown()).toBe(true);
+});
+
+test("hover and click name the same cell on the same pixel, from the middle of the disc out to its edge", async ({ page }) => {
+	const errors = await openApp(page);
+	await page.getByLabel("Organisms", { exact: false }).last().uncheck(); // a marker would take the click
+	const frames = () => page.evaluate(async () => { for (let count = 0; count < 2; count++) await new Promise(requestAnimationFrame); });
+	const hoverCell = async () => (await page.evaluate(() => {
+		const box = document.querySelector("[role=tooltip]");
+		return box.style.display === "none" ? null : box.textContent;
+	}))?.match(/Cell (\d+):/)[1] ?? null;
+	const clickCell = async () => (await inspector(page).isVisible() ? (await inspector(page).innerText()).match(/Cell (\d+):/)[1] : null);
+	let compared = 0;
+	let onLand = 0;
+	// A mid-latitude cell and one near a pole; the disc's radius in pixels is what the camera sees of the globe at that distance.
+	for (const cellId of [4000, 150]) {
+		await aimAt(page, cellId);
+		const { cx, cy, edge } = await page.evaluate(() => {
+			const { camera, world } = globalThis.__e2e;
+			const distance = camera.position.length();
+			const edge = (Math.tan(Math.asin(world.radius / distance)) / Math.tan((camera.fov * Math.PI) / 360)) * (innerHeight / 2);
+			return { cx: innerWidth / 2, cy: innerHeight / 2, edge };
+		});
+		for (const share of [0, 0.5, 0.8, 0.9, 0.95, 0.98]) {
+			for (const angle of [0.4, 2.7, 4.9]) {
+				const [x, y] = [cx + Math.cos(angle) * edge * share, cy + Math.sin(angle) * edge * share];
+				await page.mouse.click(10, 10); // clears the selection, so its panel cannot cover the pixel and hide the tooltip
+				await page.mouse.move(x - 3, y - 3); // a move to the pixel, from beside it
+				await page.mouse.move(x, y);
+				await frames();
+				const hovered = await hoverCell();
+				await page.mouse.click(x, y);
+				await frames();
+				const clicked = await clickCell();
+				expect(hovered, `at (${Math.round(x)}, ${Math.round(y)}), ${share} of the way to the edge around cell ${cellId}`).toBe(clicked);
+				compared++;
+				if (clicked !== null) onLand++;
+			}
+		}
+	}
+	expect(onLand, "the samples hit the globe").toBeGreaterThan(compared * 0.8);
+	expect(errors).toEqual([]);
 });
