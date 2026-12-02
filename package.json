@@ -2,12 +2,15 @@
   "type": "module",
   "scripts": {
     "test": "node --test test/*.test.mjs",
+    "test:e2e": "node scripts/run-e2e.mjs",
     "world-summary": "node scripts/world-summary.mjs"
   },
   "dependencies": {
-    "three": "^0.171.0"
+    "three": "^0.171.0",
+    "uplot": "^1.6.32"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "vite": "^6.0.3"
   }
 }
