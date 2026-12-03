@@ -9,12 +9,16 @@ const RIVER_LAND_SHARE = 0.002;
 const MIN_RIVER_ACCUMULATION = 3;
 // A depression of land (no below-sea cell) stays a lake only with at least this many cells; a smaller one is filled in.
 export const MIN_LAKE_CELLS = 3;
+// A landlocked body of below-sea water with at least this many cells is an ocean-like sea, not a lake (a default the owner may change).
+export const MIN_SEA_CELLS = 3;
 
-// The ocean is the largest connected body of "Water" cells (ties go to the body with the lowest cell id).
-// Every other "Water" cell is landlocked. Returns a Uint8Array flag per cell id.
-function findOcean(cells) {
+// The ocean is the largest connected body of "Water" cells (ties go to the body with the lowest cell id), and any
+// other body of at least `minSeaCells` is an ocean-like sea. Smaller landlocked bodies are lakes. Returns a
+// Uint8Array flag per cell id for the ocean and the seas, the outlets.
+function findOcean(cells, minSeaCells) {
 	const ocean = new Uint8Array(cells.length);
 	const seen = new Uint8Array(cells.length);
+	const bodies = [];
 	let largest = [];
 	for (const start of cells) {
 		if (start.biome !== "Water" || seen[start.id]) continue;
@@ -27,17 +31,22 @@ function findOcean(cells) {
 				body.push(neighborId);
 			}
 		}
+		bodies.push(body);
 		if (body.length > largest.length) largest = body;
 	}
-	for (const id of largest) ocean[id] = 1;
+	for (const body of bodies) {
+		if (body === largest || body.length >= minSeaCells) for (const id of body) ocean[id] = 1;
+	}
 	return ocean;
 }
 
 // Routes surface water over the cell graph and derives lake, drainage and river fields.
 //
 // Cells whose biome is "Water" are below sea level. The largest connected body of them is the
-// ocean and the only outlet; every other body of water is a lake, as is every filled depression.
-// A priority flood grows from the ocean, always taking the lowest unvisited cell next; each cell
+// ocean, and every other body of at least `minSeaCells` cells is an ocean-like sea: all of them stay
+// "Water", flood nothing, and are the outlets rivers end at. Every smaller landlocked body is a lake,
+// as is every filled depression.
+// A priority flood grows from the ocean and the seas, always taking the lowest unvisited cell next; each cell
 // drains into the neighbor that discovered it, so every cell has a path to the ocean and no cell
 // drains into a cycle. A cell's `level` is the highest ground on its path to the ocean (at least
 // its own elevation): water standing in a depression rises to its spill level. A cell whose level
@@ -47,19 +56,19 @@ function findOcean(cells) {
 // with higher ground. Ties break by cell id, so the result depends only on the cells. If a world
 // has no water, its single lowest cell is the outlet.
 //
-// A body of water that has a below-sea cell is always a lake. A depression of land alone becomes a
+// A smaller landlocked body of water that has a below-sea cell is always a lake. A depression of land alone becomes a
 // lake only with at least `minLakeCells` cells; a smaller one is filled in instead: its cells are
 // raised to its level (the returned `elevation`; the cells' own elevation is not changed here), so
 // they are land that drains over the rim and no land cell drains uphill.
 //
 // Returns `flowTo`, `flowAccumulation` (upstream land cells including the cell itself; lake cells
 // carry what flows through them and have none of their own), `drainageBasin` (named by the land cell
-// that drains into the ocean), `hasRiver` (land cells only), `riverThreshold`, `ocean` (flags),
+// that drains into the ocean), `hasRiver` (land cells only), `riverThreshold`, `ocean` (flags for the ocean and the seas),
 // `elevation` (the cells' elevation with the small depressions filled in) and `filledCells` (their ids, ascending),
 // `lakeOfCell` (lake id or null), and `lakes`: `{ id, level, cells, outlet }` with ascending cell ids,
 // numbered by lowest cell id.
-export function calculateHydrology(cells, { minLakeCells = MIN_LAKE_CELLS } = {}) {
-	const ocean = findOcean(cells);
+export function calculateHydrology(cells, { minLakeCells = MIN_LAKE_CELLS, minSeaCells = MIN_SEA_CELLS } = {}) {
+	const ocean = findOcean(cells, minSeaCells);
 	const flowTo = new Array(cells.length).fill(null);
 	const filled = new Float64Array(cells.length);
 	const level = new Float64Array(cells.length);
