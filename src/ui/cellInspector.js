@@ -28,7 +28,7 @@ function element(tag, { style, text, ...properties } = {}, children = []) {
  * the worker is asked to inspect it (`client.inspect`), and the panel updates with each `cell` message that follows every snapshot.
  * Clicking a marker selects its group instead (`planet.onMarkerClick`): the panel shows its organism count and patch, the planet tints the patch's cells,
  * and `views.onMarkers` moves the selection to the group that continues it after each snapshot (see `followGroup`), clearing it when none does.
- * The panel is built once and its text is changed in place (see `setText` and `syncChildren`), so text the user has selected stays selected, and copyable, while the simulation runs: a selected value keeps its text (the rest of the panel goes on updating) until the selection is cleared.
+ * The panel is built once and its text is changed in place (see `setText` and `syncChildren`), so text the user has selected stays selected, and copyable, while the simulation runs: a selected value keeps its text (the rest of the panel goes on updating) until the selection is cleared, a press on the globe (an orbit drag or any click), Close or Escape.
  */
 export function createCellInspector({ planet, client, views }) {
 	const inspection = createInspection({ planet, client });
@@ -56,8 +56,8 @@ export function createCellInspector({ planet, client, views }) {
 
 	function selectCell(cellId) {
 		if (!inspection.select(cellId)) return; // the same cell again: keep showing its details
+		dropSelectionIn(panel); // before hiding the panel, while the selection is still in view
 		panel.style.display = cellId === null ? "none" : "block";
-		dropSelectionIn(panel);
 		if (cellId !== null) render(null);
 	}
 
@@ -65,7 +65,9 @@ export function createCellInspector({ planet, client, views }) {
 		if (group === null) return;
 		group = null;
 		planet.setGroupCells([]);
-		if (inspection.selected === null) panel.style.display = "none";
+		if (inspection.selected !== null) return;
+		dropSelectionIn(panel);
+		panel.style.display = "none";
 	}
 
 	function selectGroup(next) {
@@ -126,6 +128,7 @@ export function createCellInspector({ planet, client, views }) {
 		selectCell(cellId);
 	});
 	planet.onMarkerClick(selectGroup);
+	planet.onPress(() => dropSelectionIn(panel)); // any press on the globe lets go of held values, so they resume updating
 	close.addEventListener("click", clearAll);
 	window.addEventListener("keydown", (event) => shouldClearOnKey(event) && clearAll());
 	client.subscribe((message) => {
