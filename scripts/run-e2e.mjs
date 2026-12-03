@@ -1,10 +1,18 @@
 // Runs the browser tests with Playwright's Chromium, else the system one; with none it skips with exit 0, or fails with exit 1 when E2E_REQUIRE=1.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import { connect } from "node:net";
 import { chromium } from "@playwright/test";
 
 const SYSTEM_CHROMIUM = "/usr/bin/chromium";
 const env = { ...process.env };
+
+// True when something already listens on the port, on IPv4 or IPv6 loopback.
+const listening = (port) => Promise.all(["127.0.0.1", "::1"].map((host) => new Promise((resolve) => {
+	const socket = connect({ port, host });
+	socket.once("connect", () => { socket.destroy(); resolve(true); });
+	socket.once("error", () => resolve(false));
+}))).then((answers) => answers.some(Boolean));
 
 if (env.E2E_PORT !== undefined) {
 	const port = Number(env.E2E_PORT);
@@ -12,6 +20,11 @@ if (env.E2E_PORT !== undefined) {
 		console.error(`E2E_PORT is set to "${env.E2E_PORT}", which is not a port number from 1 to 65535.`);
 		process.exit(1);
 	}
+}
+const port = Number(env.E2E_PORT || 4317);
+if (await listening(port)) {
+	console.error(`Port ${port} is already in use. Stop what is using it, or set E2E_PORT to a free port.`);
+	process.exit(1);
 }
 
 if (env.E2E_CHROMIUM) {
