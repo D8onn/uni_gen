@@ -40,3 +40,36 @@ export function createClickDetector({ maxMove = 4 } = {}) {
 		},
 	};
 }
+
+/**
+ * Where the ray (`origin` and a unit `direction`, as [x, y, z]) first meets the sphere of `radius` around the origin of the
+ * world, as `{ point, distance }`, or null when it misses, or the sphere is behind it. From inside the sphere the far side counts.
+ */
+export function intersectSphere(origin, direction, radius) {
+	const b = origin[0] * direction[0] + origin[1] * direction[1] + origin[2] * direction[2];
+	const c = origin[0] ** 2 + origin[1] ** 2 + origin[2] ** 2 - radius * radius;
+	const discriminant = b * b - c;
+	if (discriminant < 0) return null;
+	const root = Math.sqrt(discriminant);
+	const distance = -b - root >= 0 ? -b - root : -b + root;
+	if (distance < 0) return null;
+	return { point: [0, 1, 2].map((axis) => origin[axis] + direction[axis] * distance), distance };
+}
+
+/**
+ * The group a ray points at, or null. `markers` are the drawn markers as `{ direction, height, radius, group }` (a marker without a `group`, such as one
+ * shrinking away, is skipped; `direction` need not be a unit vector). The nearest marker the ray meets in front of `blockedAt` counts, the distance at which
+ * the terrain hides everything behind it (the default is no terrain).
+ */
+export function pickMarkerGroup(markers, origin, direction, blockedAt = Infinity) {
+	let best = null;
+	let bestDistance = blockedAt;
+	for (const { direction: toward, height, radius, group } of markers) {
+		if (!group) continue;
+		const length = Math.hypot(...toward) || 1;
+		const centre = toward.map((value) => (value / length) * height);
+		const hit = intersectSphere([0, 1, 2].map((axis) => origin[axis] - centre[axis]), direction, radius);
+		if (hit !== null && hit.distance < bestDistance) [best, bestDistance] = [group, hit.distance];
+	}
+	return best;
+}
