@@ -56,7 +56,8 @@ function getGeometry(world) {
 
 /**
  * Splits the organisms into max(1, round(total / unit)) groups (at most MAX_MARKERS) whose sizes differ by at most one,
- * and returns one `{ cellId, organisms }` per group: the occupied cell nearest the group's centre, and the group's size.
+ * and returns one `{ cellId, organisms, cells }` per group: the occupied cell nearest the group's centre, the group's size, and the ids of the cells
+ * of its patch in ascending order (a cell on a cut is in each patch it feeds).
  * `count` holds the number of organisms in each cell, indexed by cell id. The groups come from recursive median
  * splits: the occupied cells are cut in two, in proportion to the groups on each side, along the x, y, then z axis in turn
  * until each group is left, so every group is a compact patch and a cell on a cut may be shared. The axes are fixed rather
@@ -76,7 +77,11 @@ export function placeMarkers(world, count, unit) {
 	function split(ids, weights, first, last, depth) {
 		const before = first === 0 ? 0 : groupEnd(first - 1);
 		if (last - first === 1) {
-			markers.push({ cellId: chooseCell(centers, ids, weights), organisms: weights.reduce((total, weight) => total + weight, 0) });
+			markers.push({
+				cellId: chooseCell(centers, ids, weights),
+				organisms: weights.reduce((total, weight) => total + weight, 0),
+				cells: [...ids].sort((a, b) => a - b),
+			});
 			return;
 		}
 		const middle = first + Math.floor((last - first) / 2);
