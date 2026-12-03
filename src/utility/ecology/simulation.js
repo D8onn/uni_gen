@@ -1,11 +1,11 @@
-// Headless driver that owns one habitat and population on a world it is given; the worker runs it and the tests call it directly.
+// Headless driver that owns one habitat and community (of one species so far) on a world it is given; the worker runs it and the tests call it directly.
 import { createHabitat, getCellHabitat, getResourceFill } from "./habitat.js";
 import {
-	createPopulation,
+	createCommunity,
 	getCellOrganisms,
 	getDispersalRegions,
 	scanPopulation,
-	stepPopulation,
+	stepCommunity,
 } from "./population.js";
 import { createHistory, HISTORY_INTERVAL, historyIncrement, recordSample } from "./runHistory.js";
 import { createRunFile, fingerprintWorld, parseRunFile, restoreHabitat, restorePopulation, validateEffective, validateHistory, validateStopState } from "./runFile.js";
@@ -15,7 +15,7 @@ import { resolveRun, validateSimulationParams, withEffectiveSettings } from "./s
 import { startCellIds } from "./startArea.js";
 import { assertStopSettable, STOP_REASON, stopHolds, validateStopCondition } from "./stopCondition.js";
 
-export { SPECIES_PRESETS } from "./simulationParams.js";
+export { PRODUCER_PRESETS } from "./simulationParams.js";
 
 // `speed` in the params only paces the worker; it never affects the simulation itself.
 export function createSimulation() {
@@ -23,24 +23,25 @@ export function createSimulation() {
 	let worldFingerprint = null;
 	let state = null;
 
-	// A habitat and a population of `founders` at tick 0 for validated `params`, and the effective settings they were made from (every species, habitat-rate and season value, complete); `run` replaces the settings `params` resolve to.
+	// A habitat and a community of one population of `founders` at tick 0 for validated `params`, and the effective settings they were made from (every species, habitat-rate and season value, complete); `run` replaces the settings `params` resolve to.
 	function create(params, founders, run = resolveRun(params)) {
 		if (world === null) throw new Error("No world has been loaded.");
 		if (params.seed !== world.seed) throw new RangeError(`The loaded world has seed ${world.seed}, not ${params.seed}.`);
 		const habitat = createHabitat(world, run.rates, run.season);
 		const placement = startCellIds(params.start, world.cells.length) ?? undefined;
-		const population = createPopulation(world, { seed: params.seed, initialCount: founders, species: run.species, placement });
-		return { habitat, population, effective: { species: population.species, rates: habitat.rates, season: { ...DEFAULT_SEASON, ...run.season } } };
+		const community = createCommunity(world, { seed: params.seed, members: [{ initialCount: founders, species: run.species, placement }] });
+		const [population] = community.populations;
+		return { habitat, community, population, effective: { species: population.species, rates: habitat.rates, season: { ...DEFAULT_SEASON, ...run.season } } };
 	}
 
 	// Returns a new state for the caller to install, so invalid params leave the simulation unchanged.
 	function build(params, run) {
-		const { habitat, population, effective } = create(params, params.founders, run);
+		const { habitat, community, population, effective } = create(params, params.founders, run);
 		// `spent` marks a stop condition that has fired; `stopped` is why the last step stopped, or null.
 		const regions = getDispersalRegions(population, habitat); // regions never change once the world is fixed
 		const history = createHistory();
 		recordSample(history, population, regions.regionOfCell);
-		return { params, effective, habitat, population, regions, history, extinctTick: null, spent: false, stopped: null };
+		return { params, effective, habitat, community, population, regions, history, extinctTick: null, spent: false, stopped: null };
 	}
 
 	function progress({ population }) {
@@ -72,13 +73,13 @@ export function createSimulation() {
 		step(ticks = 1) {
 			const current = requireState();
 			if (!Number.isInteger(ticks) || ticks < 0) throw new RangeError("ticks must be a non-negative integer.");
-			const { params, habitat, population, regions, history } = current;
+			const { params, habitat, community, population, regions, history } = current;
 			const stop = params.stop ?? "none";
 			current.stopped = null;
 			for (let tick = 0; tick < ticks; tick++) {
 				const armed = !current.spent && stop !== "none";
 				const before = armed && stopHolds(stop, params.stopAt, progress(current));
-				stepPopulation(population, habitat, 1);
+				stepCommunity(community, habitat, 1);
 				if (population.tick % HISTORY_INTERVAL === 0) recordSample(history, population, regions.regionOfCell);
 				if (current.extinctTick === null && params.founders > 0 && population.organisms.length === 0) current.extinctTick = population.tick;
 				if (armed && !before && stopHolds(stop, params.stopAt, progress(current))) {
@@ -106,13 +107,13 @@ export function createSimulation() {
 				if (error instanceof RangeError) throw new RangeError(`The file's effective settings are invalid: ${error.message}`);
 				throw error;
 			}
-			const { habitat, population, effective } = created;
+			const { habitat, community, population, effective } = created;
 			restoreHabitat(habitat, file.habitat, file.tick);
 			restorePopulation(population, file.population, file.tick);
 			const history = validateHistory(file.history, file.tick);
 			const { spent, extinctTick } = validateStopState(file.stop, file.tick, population.organisms.length);
 			const params = withEffectiveSettings(file.params, effective); // the panel and URL show the run's settings, whatever today's defaults are
-			state = { params, effective, habitat, population, regions: getDispersalRegions(population, habitat), history, extinctTick, spent, stopped: null };
+			state = { params, effective, habitat, community, population, regions: getDispersalRegions(population, habitat), history, extinctTick, spent, stopped: null };
 			return { ...params };
 		},
 		// Replaces the stop condition without restarting; throws a RangeError if it is invalid, already holds, or names a tick already reached.
@@ -136,14 +137,14 @@ export function createSimulation() {
 		},
 		// Plain data safe to post to the main thread; `cells` holds one entry per cell id and is a fresh copy each call.
 		snapshot() {
-			const { params, habitat, population, regions, stopped, extinctTick } = requireState();
+			const { params, habitat, community, population, regions, stopped, extinctTick } = requireState();
 			const { summary, occupied, divergence, counts, traitMeans } = scanPopulation(population, regions.regionOfCell);
 			return {
 				params: { ...params },
 				stopped: stopped && { ...stopped },
 				extinctTick,
 				summary,
-				maxPerCell: population.species.maxPerCell,
+				maxPerCell: community.maxPerCell,
 				groups: { regions: regions.regionCount, occupied, divergence },
 				// The habitat conditions that change with the season.
 				conditions: { temperature: Float32Array.from(habitat.conditions.temperature), light: Float32Array.from(habitat.conditions.light) },
