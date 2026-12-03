@@ -1,7 +1,7 @@
 // Copy link, Save run, and Load run: a saved run comes back at its tick with its settings, paused, and a wrong file changes nothing.
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import { field, openApp, readNumber, readTick, stats } from "./helpers.js";
+import { aimAt, field, inspector, openApp, readNumber, readTick, stats } from "./helpers.js";
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const fileInput = (page) => page.locator("input[type=file]");
@@ -46,5 +46,59 @@ test("Save run downloads the run, Load run restores it paused with its settings,
 		expect(await readTick(page)).toBe(12);
 		await expect(field(page, "Founders")).toHaveValue("300");
 	}
+	expect(errors).toEqual([]);
+});
+
+test("Load run keeps the inspector, a selected marker group and the hover tooltip working", async ({ page }) => {
+	const errors = await openApp(page, "?seed=42&founders=300&species=evolving&dispersal=0.1&speed=10");
+	const cellId = 4000;
+	const tooltip = page.getByRole("tooltip");
+	for (let step = 0; step < 12; step++) await button(page, "Step").click();
+	await expect.poll(() => readTick(page)).toBe(12);
+	const [download] = await Promise.all([page.waitForEvent("download"), button(page, "Save run").click()]);
+	const text = await readFile(await download.path(), "utf8");
+	const load = async () => {
+		await fileInput(page).setInputFiles({ name: "run.json", mimeType: "application/json", buffer: Buffer.from(text) });
+	};
+	for (let step = 0; step < 5; step++) await button(page, "Step").click();
+	await expect.poll(() => readTick(page)).toBe(17);
+
+	// A selected cell shows the loaded run's tick.
+	const { x, y } = await aimAt(page, cellId);
+	await page.mouse.click(x, y);
+	await expect(inspector(page)).toContainText(`Cell ${cellId}:`);
+	await expect.poll(() => readNumber(inspector(page), "Tick")).toBe(17);
+	await load();
+	await expect.poll(() => readTick(page)).toBe(12);
+	await expect.poll(() => readNumber(inspector(page), "Tick")).toBe(12);
+	await expect(inspector(page)).toContainText(`Cell ${cellId}:`);
+
+	// The tooltip describes the loaded run.
+	await page.mouse.move(x + 2, y + 2);
+	await expect(tooltip).toContainText(`Cell ${cellId}:`);
+	await expect(tooltip).toContainText("Organisms");
+
+	// A selected marker group follows the loaded run's markers or clears; either way the panel works and a marker can be clicked again.
+	await page.mouse.click(10, 10);
+	await expect(inspector(page)).toBeHidden();
+	const marker = await page.evaluate(() => {
+		const { markers, world } = globalThis.__e2e;
+		const [mx, my, mz] = markers.instanceMatrix.array.slice(12, 15);
+		const dot = (cell) => cell.center[0] * mx + cell.center[1] * my + cell.center[2] * mz;
+		return world.cells.reduce((best, cell) => (dot(cell) > dot(best) ? cell : best)).id;
+	});
+	await aimAt(page, marker);
+	const point = await page.evaluate(() => {
+		const { camera, markers } = globalThis.__e2e;
+		const projected = camera.position.clone().fromArray(markers.instanceMatrix.array, 12).project(camera);
+		return { x: ((projected.x + 1) / 2) * innerWidth, y: ((1 - projected.y) / 2) * innerHeight };
+	});
+	await page.mouse.click(point.x, point.y);
+	await expect(inspector(page)).toContainText("Marker:");
+	await load();
+	await expect.poll(() => readTick(page)).toBe(12);
+	await expect.poll(() => inspector(page).innerText().catch(() => "")).toMatch(/Marker:|Cell \d+:|^$/);
+	await page.mouse.click(point.x, point.y);
+	await expect(inspector(page)).toContainText(/Marker:|Cell \d+:/);
 	expect(errors).toEqual([]);
 });
