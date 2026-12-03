@@ -11,7 +11,7 @@ import { createGlobeMap } from "../src/utility/planet/createGlobeMap.js";
 // The helpers below copy those in simulation.test.mjs, which does not export them.
 const CELLS = 20;
 const PARAMS = { seed: 7, founders: 60, species: "evolving", dispersal: 0.2, speed: 10 };
-const EXTINCT = { ...PARAMS, seed: 8, founders: 2 }; // dies out at tick 147 on the 20-cell world
+const EXTINCT = { ...PARAMS, seed: 39, founders: 2 }; // dies out at tick 132 on the 20-cell world
 
 const worlds = new Map();
 function worldFor(seed) {
@@ -143,14 +143,14 @@ test("count conditions stop on the reference run's first crossing", () => {
 test("an extinct run reports its extinction tick, with or without a stop condition", () => {
 	const plain = configured(EXTINCT);
 	assert.equal(plain.step(200), null);
-	assert.equal(plain.snapshot().extinctTick, 147);
+	assert.equal(plain.snapshot().extinctTick, 132);
 	assert.equal(plain.snapshot().summary.count, 0);
 	assert.equal(plain.snapshot().summary.tick, 200);
-	assert.equal(referenceCounts(EXTINCT, 200).find(({ count }) => count === 0).tick, 147);
+	assert.equal(referenceCounts(EXTINCT, 200).find(({ count }) => count === 0).tick, 132);
 	const stopping = configured({ ...EXTINCT, stop: "extinct" });
-	assert.deepEqual(stopping.step(200), { reason: "extinct", tick: 147 });
-	assert.equal(stopping.snapshot().summary.tick, 147);
-	assert.equal(stopping.snapshot().extinctTick, 147);
+	assert.deepEqual(stopping.step(200), { reason: "extinct", tick: 132 });
+	assert.equal(stopping.snapshot().summary.tick, 132);
+	assert.equal(stopping.snapshot().extinctTick, 132);
 });
 
 test("zero founders never count as extinct and cannot stop on extinction", () => {
@@ -206,9 +206,9 @@ test("a condition set mid-run that already holds or names a reached tick is reje
 	assert.throws(() => simulation.setStop("tick", 5), isRangeError(/stopAt 5 is not after the current tick 7/));
 	assert.throws(() => simulation.setStop("tick", 7), isRangeError(/current tick 7/));
 	simulation.step(11);
-	assert.equal(simulation.snapshot().summary.count, 106);
-	assert.throws(() => simulation.setStop("count-above", 100), isRangeError(/The count 106 is already above 100/));
-	assert.throws(() => simulation.setStop("count-below", 107), isRangeError(/The count 106 is already below 107/));
+	assert.equal(simulation.snapshot().summary.count, 109);
+	assert.throws(() => simulation.setStop("count-above", 100), isRangeError(/The count 109 is already above 100/));
+	assert.throws(() => simulation.setStop("count-below", 110), isRangeError(/The count 109 is already below 110/));
 	assert.throws(() => simulation.setStop("bogus"), isRangeError(/stop must be one of/));
 	assert.throws(() => simulation.setStop("count-below", 0), isRangeError(/stopAt must be an integer of 1 or more when stop is count-below/));
 	const extinct = configured(EXTINCT);
@@ -293,9 +293,9 @@ test("default params carry no stop fields and nothing has stopped or died out at
 });
 
 test("a run started with a condition that already holds waits for its next crossing", () => {
-	// Seed 7 starts at 60 organisms, falls to 54 by tick 7, and first rises above 55 again at tick 11.
+	// Seed 7 starts at 60 organisms, falls to 54 by tick 7, and first rises above 55 again at tick 10.
 	const waiting = configured({ ...PARAMS, stop: "count-above", stopAt: 55 });
-	assert.deepEqual(waiting.step(40), { reason: "count", tick: 11 });
+	assert.deepEqual(waiting.step(40), { reason: "count", tick: 10 });
 	const neverCrossed = configured({ ...PARAMS, stop: "count-below", stopAt: 70 });
 	assert.equal(neverCrossed.step(30), null);
 	assert.deepEqual(neverCrossed.snapshot().params, { ...PARAMS, stop: "count-below", stopAt: 70 });
@@ -305,7 +305,7 @@ test("a count condition set mid-run serialises, and its URL loads and runs", () 
 	const harness = createHarness();
 	harness.controller.handle({ type: "configure", params: PARAMS });
 	harness.controller.handle({ type: "step", ticks: 18 });
-	assert.equal(harness.last("snapshot").summary.count, 106);
+	assert.equal(harness.last("snapshot").summary.count, 109);
 	harness.controller.handle({ type: "stopWhen", stop: "count-below", stopAt: 70, requestId: 1 });
 	assert.equal(harness.last("error"), undefined);
 	const { params } = harness.last("snapshot");
@@ -391,7 +391,7 @@ test("Reset, a fresh load of the URL, and Apply of the same params agree", () =>
 	assert.equal(harness.messages.some((message) => message.type === "error") || reload.messages.some((message) => message.type === "error"), false);
 	for (const run of runs) {
 		assert.deepEqual(run.params, params);
-		assert.deepEqual(run.stopped, { reason: "count", tick: 11 });
+		assert.deepEqual(run.stopped, { reason: "count", tick: 10 });
 		assert.deepEqual([run.summary, run.groups, run.cells], [runs[0].summary, runs[0].groups, runs[0].cells]);
 	}
 });

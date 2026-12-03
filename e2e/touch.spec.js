@@ -116,7 +116,7 @@ test("a pinch zooms without selecting, even when the fingers lift where they lan
 
 test("drawing the start area with a finger paints without orbiting, ignores a second finger, and Clear and tap work after", async ({ page }) => {
 	const errors = await openApp(page, "?seed=42&founders=20&speed=10");
-	const land = await page.evaluate(() => globalThis.__e2e.world.cells.find((cell) => cell.biome !== "Water").id);
+	const land = await page.evaluate(() => globalThis.__e2e.world.cells.find((cell) => cell.biome !== "Water" && cell.biome !== "Lake").id);
 	const { x, y } = await aimAt(page, land);
 	const status = page.getByText(/^(Random land|\d+ cells?, URL)/);
 	await page.getByLabel("Draw start area").check();

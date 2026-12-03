@@ -55,6 +55,16 @@ test("before the worker answers only the world's facts are shown", () => {
 	assert.deepEqual(description.rows.map(([label]) => label), ["Elevation", "River", "Neighbors"]);
 });
 
+test("a lake cell shows its level and its simulation as water, with no organisms", () => {
+	const lake = world.cells.find((cell) => cell.biome === "Lake");
+	const description = describeCell(lake, simulation.inspectCell(lake.id));
+	assert.equal(description.title, `Cell ${lake.id}: Lake`);
+	assert.equal(rowsOf(description)["Lake level"], lake.lakeLevel.toFixed(2));
+	assert.deepEqual(description.organisms, { count: 0, traits: null, list: [] });
+	assert.ok(rowsOf(description).Water.endsWith("of 1.00"), "lake cells have a full water capacity");
+	assert.equal(rowsOf(describeCell(world.cells.find((cell) => cell.biome === "Grasslands"), null))["Lake level"], undefined);
+});
+
 test("a pentagon says so, and a hexagon does not", () => {
 	const pentagon = world.cells.find((cell) => cell.neighbors.length === 5);
 	const hexagon = world.cells.find((cell) => cell.neighbors.length === 6);

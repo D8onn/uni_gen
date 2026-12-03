@@ -6,12 +6,13 @@ import { extractSimulationInput } from "../src/utility/ecology/simulationInput.j
 import { parseSimulationParams } from "../src/utility/ecology/simulationParams.js";
 import { formatStart } from "../src/utility/ecology/startArea.js";
 import { createGlobeMap } from "../src/utility/planet/createGlobeMap.js";
+import { isWaterBiome } from "../src/utility/planet/biomes.js";
 
 const SEED = 7;
 const world = createGlobeMap({ poleToPoleCells: 30, seed: SEED });
 const input = extractSimulationInput(world);
-const land = world.cells.filter((cell) => cell.biome !== "Water").map((cell) => cell.id);
-const water = world.cells.find((cell) => cell.biome === "Water").id;
+const land = world.cells.filter((cell) => !isWaterBiome(cell.biome)).map((cell) => cell.id);
+const water = world.cells.find((cell) => isWaterBiome(cell.biome)).id;
 const PARAMS = { seed: SEED, founders: 100, species: "evolving", dispersal: 0.2, speed: 10 };
 const AREA = land.slice(20, 30);
 const withStart = (ids, params = PARAMS) => ({ ...params, start: formatStart(ids) });

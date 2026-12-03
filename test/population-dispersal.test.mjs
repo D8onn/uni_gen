@@ -12,6 +12,7 @@ import {
 	summarizeGroups,
 } from "../src/utility/ecology/population.js";
 import { createGlobeMap } from "../src/utility/planet/createGlobeMap.js";
+import { isWaterBiome } from "../src/utility/planet/biomes.js";
 
 // Cells at temperature and moisture 1; `links` lists each cell's neighbors and `water` the water cells.
 function graphWorld(links, water = []) {
@@ -50,11 +51,12 @@ function gather(population, cellId) {
 test("without dispersal, populations reproduce the WG-11 results exactly", () => {
 	assert.equal(DEFAULT_PRODUCER.dispersalChance, 0);
 	const world = createGlobeMap({ poleToPoleCells: 12, seed: 3 });
-	// Hashes recorded from the WG-11 module (seed 9, 40 founders, 200 ticks) before dispersal existed.
+	// Hashes from the WG-11 module (seed 9, 40 founders, 200 ticks) before dispersal existed, run on this world by `node scripts/pinned-run-values.mjs`.
+	// (On the world before the lakes of UNI-30 they were 1c96cbe8... and d9aa8d80....)
 	const expected = [
-		[{}, "1c96cbe829c0d700a176ef8322c03f4480b47785b3c48c66eb1457f46f353267"],
-		[{ dispersalChance: 0 }, "1c96cbe829c0d700a176ef8322c03f4480b47785b3c48c66eb1457f46f353267"],
-		[EVOLVING_PRODUCER, "d9aa8d801d73e15176764c124ff3cf201cfeeba95c8f739e22c4528c6500ff52"],
+		[{}, "b9948db7f1ff9d870dfa0c1a6190ff0c5991cb1f712b1288cc650abda8ea6ccf"],
+		[{ dispersalChance: 0 }, "b9948db7f1ff9d870dfa0c1a6190ff0c5991cb1f712b1288cc650abda8ea6ccf"],
+		[EVOLVING_PRODUCER, "87fe095356f728076eedec0a157b0f2a7cca5c54e73a30139256b6b20e93a67a"],
 	];
 	for (const [species, hash] of expected) {
 		const { habitat, population } = setup(world, { seed: 9, initialCount: 40, species });
@@ -65,7 +67,7 @@ test("without dispersal, populations reproduce the WG-11 results exactly", () =>
 		assert.deepEqual(population.dispersals, { lastTick: 0, total: 0 });
 		assert.deepEqual(
 			population.habitable,
-			world.cells.map((cell) => cell.biome !== "Water")
+			world.cells.map((cell) => !isWaterBiome(cell.biome))
 		);
 	}
 });
@@ -156,14 +158,14 @@ test("dispersal regions are the connected land areas, and organisms never leave 
 	assert.deepEqual(getDispersalRegions(population, habitat), { regionOfCell: [0, 0, -1, 1, 1, 2], regionCount: 3 });
 	assert.throws(() => getDispersalRegions(population, createHabitat(lineWorld(2))), RangeError);
 
-	// This globe has four land regions; the founders all land in the largest.
+	// This globe has five land regions; the founders all land in the largest.
 	const globe = createGlobeMap({ poleToPoleCells: 20, seed: 2 });
 	const state = setup(globe, { seed: 4, initialCount: 30, species: { ...EVOLVING_PRODUCER, dispersalChance: 0.3 } });
 	const { regionOfCell, regionCount } = getDispersalRegions(state.population, state.habitat);
-	assert.equal(regionCount, 4);
+	assert.equal(regionCount, 5);
 	const firstCells = [];
 	for (const cell of globe.cells) {
-		assert.equal(regionOfCell[cell.id] === -1, cell.biome === "Water");
+		assert.equal(regionOfCell[cell.id] === -1, isWaterBiome(cell.biome));
 		if (regionOfCell[cell.id] === -1) continue;
 		for (const neighborId of cell.neighbors) {
 			if (regionOfCell[neighborId] !== -1) assert.equal(regionOfCell[neighborId], regionOfCell[cell.id]);

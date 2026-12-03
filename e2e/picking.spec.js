@@ -78,7 +78,7 @@ test.describe("clicking cells", () => {
 
 test("the inspector follows the ticks", async ({ page }) => {
 	const errors = await openApp(page, "?seed=42&founders=6000&speed=20");
-	const occupied = await cells(page, (list) => list.filter((cell) => cell.biome !== "Water").map((cell) => cell.id));
+	const occupied = await cells(page, (list) => list.filter((cell) => cell.biome !== "Water" && cell.biome !== "Lake").map((cell) => cell.id));
 	let selected = null;
 	for (const cellId of occupied.filter((_, index) => index % 7 === 0)) {
 		await clickCell(page, cellId);

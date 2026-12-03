@@ -7,6 +7,7 @@ import {
 	COLD_TEMPERATURE,
 	ECOTONE_BIOME,
 	HUMID_MOISTURE,
+	isWaterBiome,
 	SEA_LEVEL,
 	WARM_TEMPERATURE,
 } from "../src/utility/planet/biomes.js";
@@ -47,6 +48,7 @@ test("the world summary counts biomes, edges, and rivers of a hand-built world e
 		seed: 7,
 		poleToPoleTarget: 2,
 		riverThreshold: 2,
+		lakes: [],
 		humidityPasses: 3,
 		humidityConverged: true,
 		cells: [
@@ -71,7 +73,8 @@ test("the world summary counts biomes, edges, and rivers of a hand-built world e
 	assert.deepEqual(summary.fields.elevation, { min: 0.02, mean: (0.02 + 0.1 + 0.3) / 3, max: 0.3 });
 	assert.deepEqual(summary.fields.distanceToWater, { min: 0.1, mean: (0.1 + 0.2 + 0.3) / 3, max: 0.3 });
 	assert.deepEqual(summary.transitions, { edges: 3, biomeBoundaryShare: 1, implausibleEdges: 1 });
-	assert.deepEqual(summary.drainage, { riverThreshold: 2, riverLandShare: 2 / 3, longestRiver: 2, basins: 1 });
+	assert.deepEqual(summary.drainage, { riverThreshold: 2, uphillRiverCells: 0, riverLandShare: 2 / 3, longestRiver: 2, basins: 1 });
+	assert.deepEqual(summary.lakes, { count: 0, cells: 0, share: 0, sizes: [] });
 	assert.equal(summary.trees, 1);
 	assert.deepEqual(summary.humidity, { passes: 3, converged: true });
 });
@@ -83,14 +86,15 @@ test("the world summary is plain data that a seed reproduces exactly", () => {
 	assert.deepEqual(JSON.parse(JSON.stringify(summary)), summary);
 	assert.notDeepEqual(summarizeWorld(createGlobeMap({ poleToPoleCells: 40, seed: 12346 })), summary);
 	assert.equal(Object.values(summary.biomes).reduce((sum, { cells }) => sum + cells, 0), summary.cells);
-	assert.ok(Math.abs(summary.landShare + summary.biomes.Water.share - 1) < 1e-12);
+	assert.ok(Math.abs(summary.landShare + summary.biomes.Water.share + summary.biomes.Lake.share - 1) < 1e-12);
+	assert.equal(summary.lakes.cells, summary.biomes.Lake.cells);
 });
 
 test("fixed seeds keep every generated field in its documented range", () => {
 	for (const seed of FIXED_SEEDS) {
 		const { globe, summary } = getFixedWorld(seed);
 		const { fields } = summary;
-		const landCount = globe.cells.filter((cell) => cell.biome !== "Water").length;
+		const landCount = globe.cells.filter((cell) => !isWaterBiome(cell.biome)).length;
 
 		assert.ok(fields.elevation.min >= SEA_LEVEL * MAX_ELEVATION && fields.elevation.max <= MAX_ELEVATION, `seed ${seed}`);
 		assert.ok(fields.slope.min >= 0 && fields.slope.max < Math.PI / 2, `seed ${seed}`);
@@ -104,12 +108,18 @@ test("fixed seeds keep every generated field in its documented range", () => {
 		for (const cell of globe.cells) {
 			assert.equal(cell.latitude, Math.asin(Math.max(-1, Math.min(1, cell.center[1]))));
 			const expectedSurface =
-				cell.biome === "Water" ? 0 : cell.biome === "Beaches" ? 0.025 : Math.max(cell.elevation, 0.025);
+				cell.biome === "Water"
+					? 0
+					: cell.biome === "Lake"
+						? Math.max(cell.lakeLevel, 0.025)
+						: cell.biome === "Beaches"
+							? 0.025
+							: Math.max(cell.elevation, 0.025);
 			assert.equal(cell.surfaceElevation, expectedSurface, `cell ${cell.id}`);
 			if (cell.hasTree) assert.ok(cell.biome === "Forest" && !cell.hasRiver, `cell ${cell.id}`);
 			if (cell.biome === "Water") continue;
 			assert.ok(Number.isInteger(cell.flowAccumulation), `cell ${cell.id}`);
-			assert.ok(cell.flowAccumulation >= 1 && cell.flowAccumulation <= landCount, `cell ${cell.id}`);
+			assert.ok(cell.flowAccumulation >= (cell.biome === "Lake" ? 0 : 1) && cell.flowAccumulation <= landCount, `cell ${cell.id}`);
 		}
 	}
 });
@@ -118,7 +128,7 @@ test("fixed seeds place every biome in its environmental range on average and pe
 	for (const seed of FIXED_SEEDS) {
 		const { globe, summary } = getFixedWorld(seed);
 		const { biomes } = summary;
-		const landBiomes = BIOMES.filter((biome) => biome !== "Water");
+		const landBiomes = BIOMES.filter((biome) => !isWaterBiome(biome));
 		const extreme = (names, field, pick) => pick(...names.map((biome) => biomes[biome][field]));
 
 		for (const biome of BIOMES) assert.ok(biomes[biome].share > 0.02 && biomes[biome].share < 0.45, `${biome}, seed ${seed}`);
@@ -150,7 +160,7 @@ test("fixed seeds grow coherent biome regions joined only by plausible transitio
 		assert.ok(summary.transitions.biomeBoundaryShare < 0.6 * scatteredBoundaryShare, `seed ${seed}`);
 		for (const cell of globe.cells) {
 			if (cell.biome !== "Beaches") continue;
-			assert.ok(cell.neighbors.some((id) => globe.cells[id].biome === "Water"), `beach ${cell.id}, seed ${seed}`);
+			assert.ok(cell.neighbors.some((id) => isWaterBiome(globe.cells[id].biome)), `beach ${cell.id}, seed ${seed}`);
 		}
 	}
 });

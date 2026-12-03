@@ -5,11 +5,12 @@ import { createSimulation } from "../src/utility/ecology/simulation.js";
 import { extractSimulationInput } from "../src/utility/ecology/simulationInput.js";
 import { createGlobeMap } from "../src/utility/planet/createGlobeMap.js";
 
-// Pinned from the e205227 tree (`git archive e205227`), never from the code under test; regenerate the same way if a Node upgrade moves Math.exp/log/cos.
+// Pinned from the 04d7621 simulation tree (`git archive 04d7621`) run on the lake world, never from the code under test (`node scripts/pinned-run-values.mjs`); regenerate the same way if a Node upgrade moves Math.exp/log/cos.
+// Before the lakes (UNI-30) it was pinned from e205227: sha256 b7202341e7a3e1ee069e95122d1a8e10e1d852d280b07d7b8e41ddf34959993c, 72234 births.
 const PINNED = {
-	sha256: "b7202341e7a3e1ee069e95122d1a8e10e1d852d280b07d7b8e41ddf34959993c",
-	births: 72234,
-	deaths: { starvation: 68, oldAge: 363, mortality: 59317 },
+	sha256: "dd70f1199b33a240da140d0d16b3089058cbf25e11b54ba68c89bdb6b031d82f",
+	births: 66465,
+	deaths: { starvation: 77, oldAge: 337, mortality: 54764 },
 };
 
 // Floats are rounded to 1e-9 so the pin survives last-bit differences; integer cell arrays (counts, regions) are hashed exactly.

@@ -12,6 +12,7 @@ import {
 	stepPopulation,
 } from "../src/utility/ecology/population.js";
 import { createGlobeMap } from "../src/utility/planet/createGlobeMap.js";
+import { isWaterBiome } from "../src/utility/planet/biomes.js";
 
 test("cell counts tally the organisms in each cell, indexed by cell id, and follow the population", () => {
 	const world = createGlobeMap({ poleToPoleCells: 20, seed: 4 });
@@ -25,7 +26,7 @@ test("cell counts tally the organisms in each cell, indexed by cell id, and foll
 		assert.equal(counts.reduce((total, count) => total + count, 0), population.organisms.length);
 		for (const cell of world.cells) {
 			assert.equal(counts[cell.id], getCellOrganisms(population, cell.id).length, `cell ${cell.id}`);
-			if (cell.biome === "Water") assert.equal(counts[cell.id], 0);
+			if (isWaterBiome(cell.biome)) assert.equal(counts[cell.id], 0);
 		}
 	}
 	assert.equal(getCellCounts(createPopulation(world, { seed: 1 })).every((count) => count === 0), true);
@@ -75,7 +76,7 @@ test("a population places seeded organisms on land cells without changing the wo
 			parentId: null,
 			traits: DEFAULT_PRODUCER.founderTraits,
 		});
-		assert.notEqual(world.cells[organism.cellId].biome, "Water");
+		assert.ok(!isWaterBiome(world.cells[organism.cellId].biome));
 		cellCounts.set(organism.cellId, (cellCounts.get(organism.cellId) ?? 0) + 1);
 	});
 	assert.ok(Math.max(...cellCounts.values()) <= 2);
@@ -303,7 +304,7 @@ test("a full-size globe population steps in reasonable time and stays on land", 
 	stepPopulation(population, habitat, 20);
 	assert.ok(performance.now() - start < 15000);
 	assert.ok(population.organisms.length > 0);
-	for (const { cellId } of population.organisms) assert.notEqual(world.cells[cellId].biome, "Water");
+	for (const { cellId } of population.organisms) assert.ok(!isWaterBiome(world.cells[cellId].biome));
 });
 
 test("the population model is independent of Three.js and of rendering", () => {
@@ -311,6 +312,7 @@ test("the population model is independent of Three.js and of rendering", () => {
 	const imports = [...read("../src/utility/ecology/population.js").matchAll(/from\s+["']([^"']+)["']/g)].map(
 		(match) => match[1]
 	);
-	assert.deepEqual(imports.sort(), ["../planet/seededRandom.js", "./habitat.js"]);
+	assert.deepEqual(imports.sort(), ["../planet/biomes.js", "../planet/seededRandom.js", "./habitat.js"]);
+	assert.doesNotMatch(read("../src/utility/planet/biomes.js"), /from\s+["']/);
 	assert.doesNotMatch(read("../src/utility/planet/seededRandom.js"), /from\s+["']/);
 });

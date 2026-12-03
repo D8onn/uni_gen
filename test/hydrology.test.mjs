@@ -14,25 +14,113 @@ function createRow(elevations, waterIds = []) {
 	}));
 }
 
-test("a depression fills up to its spill point and drains over its lowest rim", () => {
+test("a depression fills up to its spill point and becomes a lake that drains over its lowest rim", () => {
 	// Cells 3 and 5 are pits: 3 spills over cell 2 (0.3, lower than cell 4 at 0.4), and 5 over cell 4.
 	const row = createRow([-0.2, 0.1, 0.3, 0.05, 0.4, 0.2, 0.5], [0]);
 	const hydrology = calculateHydrology(row);
 
 	assert.deepEqual(hydrology.flowTo, [null, 0, 1, 2, 3, 4, 5]);
-	assert.deepEqual(hydrology.flowAccumulation, [0, 6, 5, 4, 3, 2, 1]);
+	assert.deepEqual(hydrology.lakeOfCell, [null, null, null, 0, null, 1, null]);
+	assert.deepEqual(hydrology.lakes, [
+		{ id: 0, level: 0.3, cells: [3], outlet: 2 },
+		{ id: 1, level: 0.4, cells: [5], outlet: 4 },
+	]);
+	assert.deepEqual(hydrology.flowAccumulation, [0, 4, 3, 2, 2, 1, 1]);
 	assert.deepEqual(hydrology.drainageBasin, [null, 1, 1, 1, 1, 1, 1]);
 	assert.equal(hydrology.riverThreshold, 3);
-	assert.deepEqual(hydrology.hasRiver, [false, true, true, true, true, false, false]);
+	assert.deepEqual(hydrology.hasRiver, [false, true, true, false, false, false, false]);
+});
+
+test("a river runs into a lake and out of it, and no land cell drains uphill", () => {
+	// The pit at cell 3 takes the river from cells 7 to 4 and spills over cell 2 toward the ocean.
+	const row = createRow([-0.2, 0.1, 0.3, 0.05, 0.4, 0.5, 0.6, 0.7], [0]);
+	const hydrology = calculateHydrology(row);
+
+	assert.deepEqual(hydrology.flowTo, [null, 0, 1, 2, 3, 4, 5, 6]);
+	assert.deepEqual(hydrology.lakes, [{ id: 0, level: 0.3, cells: [3], outlet: 2 }]);
+	assert.deepEqual(hydrology.flowAccumulation, [0, 6, 5, 4, 4, 3, 2, 1]);
+	assert.deepEqual(hydrology.hasRiver, [false, true, true, false, true, true, false, false]);
+	for (const cell of row) {
+		if (hydrology.lakeOfCell[cell.id] !== null || hydrology.ocean[cell.id]) continue;
+		assert.ok(row[hydrology.flowTo[cell.id]].elevation <= cell.elevation, `cell ${cell.id}`);
+	}
+	// The lake's level is where it spills: the river enters at or above it and leaves from it.
+	assert.ok(row[4].elevation >= hydrology.lakes[0].level);
+	assert.equal(row[hydrology.lakes[0].outlet].elevation, hydrology.lakes[0].level);
+});
+
+test("a lake floods the lower land around it up to its level", () => {
+	// The pit at cell 4 (level 0.5) also covers cells 3 and 5, which are lower than 0.5; cell 2 is its outlet.
+	const row = createRow([-0.2, 0.3, 0.5, 0.2, 0.1, 0.4, 0.6], [0]);
+	const hydrology = calculateHydrology(row);
+
+	assert.deepEqual(hydrology.lakes, [{ id: 0, level: 0.5, cells: [3, 4, 5], outlet: 2 }]);
+	assert.deepEqual(hydrology.flowTo, [null, 0, 1, 2, 3, 4, 5]);
+	assert.deepEqual(hydrology.lakeOfCell, [null, null, null, 0, 0, 0, null]);
+	// Cell 6 stands higher than the water it drains into.
+	assert.ok(row[6].elevation >= hydrology.lakes[0].level);
+});
+
+test("the largest connected body of below-sea water is the ocean and every other body is a lake", () => {
+	// Three connected ocean cells and two landlocked ones, behind a pass at 0.2 and low land at 0.1.
+	const elevations = [-0.2, -0.2, -0.2, 0.1, 0.2, 0.1, -0.2, -0.2, 0.3];
+	const water = [0, 1, 2, 6, 7];
+	const hydrology = calculateHydrology(createRow(elevations, water));
+
+	assert.deepEqual([...hydrology.ocean], [1, 1, 1, 0, 0, 0, 0, 0, 0]);
+	assert.deepEqual(hydrology.lakes, [{ id: 0, level: 0.2, cells: [5, 6, 7], outlet: 4 }]);
+	assert.deepEqual(hydrology.flowTo, [null, null, null, 2, 3, 4, 5, 6, 7]);
+	assert.deepEqual(hydrology.flowAccumulation, [0, 0, 0, 3, 2, 1, 1, 1, 1]);
+
+	// The same map the other way round: the ocean is still the bigger body, now at the higher ids.
+	const last = elevations.length - 1;
+	const mirrored = calculateHydrology(createRow([...elevations].reverse(), water.map((id) => last - id)));
+	assert.deepEqual([...mirrored.ocean], [0, 0, 0, 0, 0, 0, 1, 1, 1]);
+	assert.deepEqual(mirrored.lakes, [{ id: 0, level: 0.2, cells: [1, 2, 3], outlet: 4 }]);
+});
+
+test("equal bodies of water: the one with the lowest cell id is the ocean", () => {
+	// Water at 0 and 6, each one cell, either side of a ridge.
+	const hydrology = calculateHydrology(createRow([-0.2, 0.1, 0.2, 0.4, 0.2, 0.1, -0.2], [0, 6]));
+
+	assert.deepEqual([...hydrology.ocean], [1, 0, 0, 0, 0, 0, 0]);
+	assert.deepEqual(hydrology.lakes, [{ id: 0, level: 0.4, cells: [4, 5, 6], outlet: 3 }]);
+	assert.deepEqual(hydrology.flowTo, [null, 0, 1, 2, 3, 4, 5]);
+});
+
+test("a connected body is one ocean however it winds, and a pool behind land is a separate lake", () => {
+	// Cells 0 to 3 and 5 form one winding body (5 touches 0); cell 4 is land and cell 7 a pool behind cell 6.
+	const edges = [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 0], [4, 6], [6, 7]];
+	const elevations = [-0.2, -0.2, -0.2, -0.2, 0.3, -0.2, 0.4, -0.3];
+	const cells = elevations.map((elevation, id) => ({
+		id,
+		elevation,
+		biome: elevation < 0 ? "Water" : "Grasslands",
+		neighbors: edges.filter(([a, b]) => a === id || b === id).map(([a, b]) => (a === id ? b : a)).sort((a, b) => a - b),
+	}));
+	const hydrology = calculateHydrology(cells);
+
+	assert.deepEqual([...hydrology.ocean], [1, 1, 1, 1, 0, 1, 0, 0]);
+	assert.deepEqual(hydrology.lakes, [{ id: 0, level: 0.4, cells: [7], outlet: 6 }]);
+	assert.deepEqual(hydrology.flowTo, [null, null, null, null, 3, null, 4, 6]);
 });
 
 test("a ridge drains toward the lower-numbered side when both sides are equal", () => {
-	const row = createRow([-0.2, 0.1, 0.2, 0.4, 0.2, 0.1, -0.2], [0, 6]);
-	const hydrology = calculateHydrology(row);
+	// Cell 7 joins the two water cells, so they are one ocean either side of the ridge.
+	const edges = [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], [7, 0]];
+	const elevations = [-0.2, 0.1, 0.2, 0.4, 0.2, 0.1, -0.2, -0.2];
+	const cells = elevations.map((elevation, id) => ({
+		id,
+		elevation,
+		biome: elevation < 0 ? "Water" : "Grasslands",
+		neighbors: edges.filter(([a, b]) => a === id || b === id).map(([a, b]) => (a === id ? b : a)).sort((a, b) => a - b),
+	}));
+	const hydrology = calculateHydrology(cells);
 
-	assert.deepEqual(hydrology.flowTo, [null, 0, 1, 2, 5, 6, null]);
-	assert.deepEqual(hydrology.flowAccumulation, [0, 3, 2, 1, 1, 2, 0]);
-	assert.deepEqual(hydrology.drainageBasin, [null, 1, 1, 1, 5, 5, null]);
+	assert.deepEqual(hydrology.flowTo, [null, 0, 1, 2, 5, 6, null, null]);
+	assert.deepEqual(hydrology.flowAccumulation, [0, 3, 2, 1, 1, 2, 0, 0]);
+	assert.deepEqual(hydrology.drainageBasin, [null, 1, 1, 1, 5, 5, null, null]);
+	assert.deepEqual(hydrology.lakes, []);
 });
 
 test("flat ground drains along the shortest route to water, not by cell id", () => {
@@ -62,13 +150,21 @@ test("flat ground drains along the shortest route to water, not by cell id", () 
 	assert.deepEqual(hydrology.flowAccumulation, [0, 1, 3, 2, 3, 2, 1]);
 });
 
-test("a world without water drains to its lowest cell", () => {
-	const row = createRow([0.3, 0.1, 0.5, 0.2]);
+test("a world without water drains to its lowest cell, which is no ocean", () => {
+	const row = createRow([0.3, 0.1, 0.5, 0.6]);
 	const hydrology = calculateHydrology(row);
 
 	assert.deepEqual(hydrology.flowTo, [1, null, 1, 2]);
 	assert.deepEqual(hydrology.flowAccumulation, [1, 4, 2, 1]);
 	assert.deepEqual(hydrology.drainageBasin, [1, 1, 1, 1]);
+	assert.deepEqual([...hydrology.ocean], [0, 0, 0, 0]);
+	assert.deepEqual(hydrology.lakes, []);
+});
+
+test("the same cells always give the same hydrology", () => {
+	const row = createRow([-0.2, 0.1, 0.3, 0.05, 0.4, 0.2, 0.5, 0.2, 0.2, 0.2], [0]);
+
+	assert.deepEqual(calculateHydrology(row), calculateHydrology(structuredClone(row)));
 });
 
 test("rivers need a minimum upstream area even in tiny worlds", () => {

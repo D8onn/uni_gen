@@ -99,7 +99,7 @@ test("a held Shift (an erase drag) keeps Space and R from firing, and the Shift-
 	await openApp(page, "?seed=42&founders=20&speed=10");
 	await page.keyboard.press(".");
 	await expect.poll(() => readTick(page)).toBe(1);
-	const land = await page.evaluate(() => globalThis.__e2e.world.cells.find((cell) => cell.biome !== "Water").id);
+	const land = await page.evaluate(() => globalThis.__e2e.world.cells.find((cell) => cell.biome !== "Water" && cell.biome !== "Lake").id);
 	const { x, y } = await aimAt(page, land);
 	const status = page.getByText(/^(Random land|\d+ cells?, URL)/);
 	await page.getByLabel("Draw start area").check();
