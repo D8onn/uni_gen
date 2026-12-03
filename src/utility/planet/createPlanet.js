@@ -270,34 +270,36 @@ function addCellClicks({ renderer, controls, picker, markers }) {
 	const markerListeners = new Set();
 	let paint = null; // the handler while drawing
 	let dragging = false;
+	let draggingPointer = null; // the pointer that is painting; a second finger is ignored
 	let shift = false; // Shift as the drag began
 	const cellAt = (event) => picker.cellAt(event.clientX, event.clientY);
 	function finishDrag(event) {
-		if (!dragging) return;
+		if (!dragging || event.pointerId !== draggingPointer) return;
 		dragging = false;
 		paint?.({ type: "up", cellId: cellAt(event), shift });
 	}
 	canvas.addEventListener("pointerdown", (event) => {
 		if (paint !== null) {
-			if (event.button !== 0) return;
+			if (event.button !== 0 || dragging) return;
 			dragging = true;
+			draggingPointer = event.pointerId;
 			shift = event.shiftKey;
 			canvas.setPointerCapture(event.pointerId);
 			paint({ type: "down", cellId: cellAt(event), shift });
 			return;
 		}
-		detector.down({ x: event.clientX, y: event.clientY, button: event.button });
+		detector.down({ x: event.clientX, y: event.clientY, button: event.button, pointerId: event.pointerId, pointerType: event.pointerType });
 	});
 	canvas.addEventListener("pointermove", (event) => {
-		if (dragging) paint?.({ type: "move", cellId: cellAt(event), shift });
+		if (dragging && event.pointerId === draggingPointer) paint?.({ type: "move", cellId: cellAt(event), shift });
 	});
 	canvas.addEventListener("pointercancel", (event) => {
-		detector.cancel();
+		detector.cancel(); // a cancelled gesture, such as a pinch the browser took over, selects nothing
 		finishDrag(event);
 	});
 	canvas.addEventListener("pointerup", (event) => {
 		if (dragging) return finishDrag(event);
-		if (paint !== null || !detector.up({ x: event.clientX, y: event.clientY, button: event.button })) return;
+		if (paint !== null || !detector.up({ x: event.clientX, y: event.clientY, button: event.button, pointerId: event.pointerId })) return;
 		const hit = picker.hit(event.clientX, event.clientY);
 		const { origin, direction } = picker.raycaster.ray;
 		const group = markers.pick(origin.toArray(), direction.toArray(), hit ? hit.distance : Infinity);
@@ -331,10 +333,10 @@ function addHover({ renderer, camera, controls, globe, picker }) {
 	const canvas = renderer.domElement;
 	const listeners = new Set();
 	const tracker = createHoverTracker({ pick: picker.cellAt });
-	const mouseLike = (event) => event.pointerType !== "touch";
-	canvas.addEventListener("pointermove", (event) => mouseLike(event) && tracker.move(event.clientX, event.clientY));
-	canvas.addEventListener("pointerdown", (event) => mouseLike(event) && tracker.press());
-	canvas.addEventListener("pointerup", (event) => mouseLike(event) && tracker.release());
+	// A finger never hovers, so a touch only presses and releases (which hides a tooltip the mouse left showing) and never moves the readout.
+	canvas.addEventListener("pointermove", (event) => event.pointerType !== "touch" && tracker.move(event.clientX, event.clientY));
+	canvas.addEventListener("pointerdown", () => tracker.press());
+	canvas.addEventListener("pointerup", () => tracker.release());
 	canvas.addEventListener("pointercancel", () => tracker.release());
 	canvas.addEventListener("pointerleave", () => tracker.leave());
 	controls.addEventListener("change", () => tracker.cameraMoved());
