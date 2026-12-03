@@ -1,6 +1,7 @@
 // Small uPlot line charts of the run's history, with a CSV export; the page accumulates the worker's history increments here.
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
+import { download } from "./download.js";
 import { applyIncrement, createHistory, historyLength, historyToCsv } from "../utility/ecology/runHistory.js";
 
 const CHART_WIDTH = 196; // the 240 px panel less its padding, border, and scrollbar
@@ -9,7 +10,6 @@ const TEXT_COLOR = "#dfeaf2";
 const GRID_COLOR = "rgba(223, 234, 242, 0.15)";
 const TEMPERATURE_COLOR = "#ff8a6b";
 const MOISTURE_COLOR = "#6bb6ff";
-const REVOKE_DELAY_MS = 10000;
 export const CSV_FILENAME = "uni-gen-run-history.csv";
 
 // Each chart plots history columns against the tick; divergence is a share, so its axis starts at 0.
@@ -38,15 +38,6 @@ function element(tag, { style, text, ...properties } = {}, children = []) {
 	if (text !== undefined) node.textContent = text;
 	node.append(...children);
 	return node;
-}
-
-function download(text, filename) {
-	const url = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
-	const link = element("a", { href: url, download: filename });
-	document.body.append(link);
-	link.click();
-	link.remove();
-	setTimeout(() => URL.revokeObjectURL(url), REVOKE_DELAY_MS); // revoking right after click can cancel the download in some browsers
 }
 
 function createChart({ title, series, floor = false }) {
@@ -81,7 +72,7 @@ export function createHistoryCharts() {
 	const history = createHistory();
 	const charts = CHARTS.map(createChart);
 	const exportButton = element("button", { type: "button", text: "Export CSV", style: "font: inherit; cursor: pointer; width: 100%;" });
-	exportButton.addEventListener("click", () => download(historyToCsv(history), CSV_FILENAME));
+	exportButton.addEventListener("click", () => download(historyToCsv(history), CSV_FILENAME, "text/csv"));
 	const node = element("div", { style: "margin: 8px 0;" }, [...charts.map((chart) => chart.node), exportButton]);
 
 	return {

@@ -2,7 +2,7 @@
 
 /**
  * Starts the worker. `subscribe(listener)` replays the latest snapshot (or the latest error while
- * there is none), then calls `listener(message)` with every `snapshot`, `cell`, or `error` message the worker posts.
+ * there is none), then calls `listener(message)` with every `snapshot`, `cell`, `run`, or `error` message the worker posts.
  * `inspect(cellId)` asks for a cell's details with every snapshot from now on; `inspect(null)` stops.
  */
 export function createSimulationClient() {
@@ -36,6 +36,8 @@ export function createSimulationClient() {
 		inspect: (cellId) => worker.postMessage({ type: "inspect", cellId }),
 		setSpeed: (ticksPerSecond) => worker.postMessage({ type: "speed", ticksPerSecond }),
 		stopWhen: (stop, stopAt, requestId) => worker.postMessage({ type: "stopWhen", stop, stopAt, requestId }),
+		saveRun: () => worker.postMessage({ type: "save" }),
+		loadRun: (text, requestId) => worker.postMessage({ type: "load", text, requestId }),
 		terminate: () => worker.terminate(),
 	};
 }
