@@ -13,16 +13,16 @@ import {
 	effectiveSettings,
 	parseSimulationParams,
 	resolveRun,
-	SPECIES_PRESETS,
+	PRODUCER_PRESETS,
 	toSearchParams,
 	validateSimulationParams,
 } from "../src/utility/ecology/simulationParams.js";
 import { createSeededRandom } from "../src/utility/planet/seededRandom.js";
 import { createGlobeMap } from "../src/utility/planet/createGlobeMap.js";
 
-const BASE = { seed: 7, founders: 60, species: "evolving", dispersal: 0.2, speed: 10 };
+const BASE = { seed: 7, founders: 60, producerPreset: "evolving", dispersal: 0.2, speed: 10 };
 const ADVANCED = { selectionStrength: 1, mutationRate: 0.3, maxPerCell: 20, waterRegeneration: 0.2, nutrientSpread: 0.1 };
-const QUERY = "seed=7&founders=60&species=evolving&dispersal=0.2&speed=10";
+const QUERY = "seed=7&founders=60&producerPreset=evolving&dispersal=0.2&speed=10";
 
 const world = createGlobeMap({ poleToPoleCells: 20, seed: BASE.seed });
 function createLoadedSimulation() {
@@ -56,8 +56,8 @@ test("advanced settings parse from the URL and round-trip through the canonical 
 
 test("an advanced setting equal to its species or habitat default is left out of the canonical params", () => {
 	assert.deepEqual(parseSimulationParams(`?${QUERY}&selectionStrength=2&mutationRate=0.1&maxPerCell=50&waterSpread=0.3`), BASE);
-	assert.equal(toSearchParams(parseSimulationParams("?seed=12345&species=evolving&selectionStrength=2")).get("selectionStrength"), null);
-	const neutral = { ...BASE, species: "neutral" };
+	assert.equal(toSearchParams(parseSimulationParams("?seed=12345&producerPreset=evolving&selectionStrength=2")).get("selectionStrength"), null);
+	const neutral = { ...BASE, producerPreset: "neutral" };
 	assert.deepEqual(validateSimulationParams({ ...neutral, selectionStrength: 0, mutationRate: 0 }), neutral);
 	assert.deepEqual(validateSimulationParams({ ...neutral, selectionStrength: 2 }), { ...neutral, selectionStrength: 2 });
 	assert.deepEqual(validateSimulationParams({ ...BASE, selectionStrength: 0 }), { ...BASE, selectionStrength: 0 });
@@ -70,7 +70,7 @@ test("defaults come from the species preset and the habitat rates", () => {
 	assert.equal(defaultFor(byName.selectionStrength, "neutral"), 0);
 	assert.equal(defaultFor(byName.mutationRate, "evolving"), 0.1);
 	assert.equal(defaultFor(byName.maxPerCell, "neutral"), 50);
-	assert.deepEqual(effectiveSettings({ ...BASE, species: "neutral", growthRate: 0.4 }), {
+	assert.deepEqual(effectiveSettings({ ...BASE, producerPreset: "neutral", growthRate: 0.4 }), {
 		selectionStrength: 0,
 		mutationRate: 0,
 		mutationSize: 0.05,
@@ -121,8 +121,8 @@ test("the settings table agrees with the library's own names, defaults, and limi
 			assert.equal(setting.kind, SPECIES_KINDS[setting.name], setting.name);
 			assert.deepEqual(setting.path, [setting.name]);
 			assert.equal(defaultFor(setting, "neutral"), DEFAULT_PRODUCER[setting.name]);
-			for (const species of Object.keys(SPECIES_PRESETS)) {
-				assert.equal(defaultFor(setting, species), { ...DEFAULT_PRODUCER, ...SPECIES_PRESETS[species] }[setting.name]);
+			for (const species of Object.keys(PRODUCER_PRESETS)) {
+				assert.equal(defaultFor(setting, species), { ...DEFAULT_PRODUCER, ...PRODUCER_PRESETS[species] }[setting.name]);
 			}
 		} else if (setting.group === "season") {
 			assert.equal(defaultFor(setting, "evolving"), DEFAULT_SEASON[setting.name]);
@@ -159,11 +159,11 @@ test("the settings table agrees with the library's own names, defaults, and limi
 test("advanced settings reach the species and the habitat", () => {
 	const params = validateSimulationParams({ ...BASE, ...ADVANCED });
 	assert.deepEqual(resolveRun(params), {
-		species: { ...SPECIES_PRESETS.evolving, dispersalChance: 0.2, selectionStrength: 1, mutationRate: 0.3, maxPerCell: 20 },
+		species: { ...PRODUCER_PRESETS.evolving, dispersalChance: 0.2, selectionStrength: 1, mutationRate: 0.3, maxPerCell: 20 },
 		rates: { water: { regeneration: 0.2 }, nutrients: { spread: 0.1 } },
 		season: {},
 	});
-	assert.deepEqual(resolveRun(BASE), { species: { ...SPECIES_PRESETS.evolving, dispersalChance: 0.2 }, rates: {}, season: {} });
+	assert.deepEqual(resolveRun(BASE), { species: { ...PRODUCER_PRESETS.evolving, dispersalChance: 0.2 }, rates: {}, season: {} });
 	assert.deepEqual(resolveRun({ ...BASE, axialTilt: 23.4, yearDays: 20 }).season, { axialTilt: 23.4, yearDays: 20 });
 
 	const run = resolveRun(params);
@@ -177,7 +177,7 @@ test("advanced settings reach the species and the habitat", () => {
 });
 
 test("overrides that restore the neutral model match it, and others change the run", () => {
-	const neutral = { ...BASE, species: "neutral" };
+	const neutral = { ...BASE, producerPreset: "neutral" };
 	const evolvingAsNeutral = runTicks({ ...BASE, selectionStrength: 0, mutationRate: 0 }, 100);
 	const expected = runTicks(neutral, 100);
 	assert.deepEqual(evolvingAsNeutral.summary, expected.summary);
@@ -258,7 +258,7 @@ test("the readme lists every advanced URL setting", () => {
 });
 
 // Imported next to the tests that use it; import declarations are hoisted.
-import { refillForSpecies } from "../src/utility/ecology/simulationParams.js";
+import { refillForPreset } from "../src/utility/ecology/simulationParams.js";
 
 test("limit kinds are pinned by literal values", () => {
 	assert.deepEqual(LIMIT_KINDS, {
@@ -298,7 +298,7 @@ test("limit kinds are pinned by literal values", () => {
 	});
 	const libraryAccepts = (overrides) => {
 		try {
-			createPopulation(world, { seed: 1, initialCount: 0, species: { ...SPECIES_PRESETS.evolving, ...overrides } });
+			createPopulation(world, { seed: 1, initialCount: 0, species: { ...PRODUCER_PRESETS.evolving, ...overrides } });
 			return true;
 		} catch (error) {
 			assert.ok(error instanceof RangeError);
@@ -332,11 +332,11 @@ test("a species change keeps species-independent values", () => {
 		axialTilt: "23.4",
 		yearDays: "50",
 	};
-	assert.deepEqual(refillForSpecies(shown, "evolving", "neutral"), { ...shown, selectionStrength: 0, mutationRate: 0 });
-	assert.deepEqual(refillForSpecies({ ...shown, selectionStrength: "0", mutationRate: "0" }, "neutral", "evolving"), {
+	assert.deepEqual(refillForPreset(shown, "evolving", "neutral"), { ...shown, selectionStrength: 0, mutationRate: 0 });
+	assert.deepEqual(refillForPreset({ ...shown, selectionStrength: "0", mutationRate: "0" }, "neutral", "evolving"), {
 		...shown,
 		selectionStrength: 2,
 		mutationRate: 0.1,
 	});
-	assert.deepEqual(refillForSpecies({ ...shown, selectionStrength: "1.5" }, "evolving", "evolving"), { ...shown, selectionStrength: "1.5" });
+	assert.deepEqual(refillForPreset({ ...shown, selectionStrength: "1.5" }, "evolving", "evolving"), { ...shown, selectionStrength: "1.5" });
 });

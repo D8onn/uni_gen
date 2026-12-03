@@ -12,7 +12,7 @@ const world = createGlobeMap({ poleToPoleCells: 30, seed: SEED });
 const input = extractSimulationInput(world);
 const land = world.cells.filter((cell) => cell.biome !== "Water").map((cell) => cell.id);
 const water = world.cells.find((cell) => cell.biome === "Water").id;
-const PARAMS = { seed: SEED, founders: 100, species: "evolving", dispersal: 0.2, speed: 10 };
+const PARAMS = { seed: SEED, founders: 100, producerPreset: "evolving", dispersal: 0.2, speed: 10 };
 const AREA = land.slice(20, 30);
 const withStart = (ids, params = PARAMS) => ({ ...params, start: formatStart(ids) });
 

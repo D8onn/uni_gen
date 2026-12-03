@@ -48,18 +48,27 @@ test("Reset returns to tick 0 and discards unapplied edits", async ({ page }) =>
 });
 
 test("Apply restarts with the entered settings and writes them to the URL", async ({ page }) => {
-	const errors = await openApp(page, "?seed=42&founders=300&species=evolving&dispersal=0.1&speed=10");
+	const errors = await openApp(page, "?seed=42&founders=300&producerPreset=evolving&dispersal=0.1&speed=10");
 	await button(page, "Step").click();
 	await expect.poll(() => readTick(page)).toBe(1);
 
 	await field(page, "Founders").fill("40");
-	await field(page, "Species").selectOption("neutral");
+	await field(page, "Producer preset").selectOption("neutral");
 	await field(page, "Dispersal").fill("0.25");
 	await field(page, "Ticks/sec").fill("20");
 	await button(page, "Apply").click();
 	await expect.poll(() => readTick(page)).toBe(0);
 	await expect(stats(page)).toContainText("Organisms   40");
-	await expect.poll(() => new URL(page.url()).searchParams.toString()).toBe("seed=42&founders=40&species=neutral&dispersal=0.25&speed=20");
+	await expect.poll(() => new URL(page.url()).searchParams.toString()).toBe("seed=42&founders=40&producerPreset=neutral&dispersal=0.25&speed=20");
+	expect(errors).toEqual([]);
+});
+
+test("an old link with species= loads as the producer preset, and Apply writes producerPreset in its place", async ({ page }) => {
+	const errors = await openApp(page, "?seed=42&founders=40&species=neutral&dispersal=0.25&speed=20");
+	await expect(field(page, "Producer preset")).toHaveValue("neutral");
+	await expect(field(page, "Founders")).toHaveValue("40");
+	await button(page, "Apply").click();
+	await expect.poll(() => new URL(page.url()).searchParams.toString()).toBe("seed=42&founders=40&producerPreset=neutral&dispersal=0.25&speed=20");
 	expect(errors).toEqual([]);
 });
 
@@ -74,10 +83,10 @@ test("Apply shows an error for an invalid value and changes nothing", async ({ p
 });
 
 test("settings in the URL appear in the panel, and a new seed reloads the page", async ({ page }) => {
-	const errors = await openApp(page, "?seed=7&founders=123&species=neutral&dispersal=0.2&speed=25&stop=tick&stopAt=50");
+	const errors = await openApp(page, "?seed=7&founders=123&producerPreset=neutral&dispersal=0.2&speed=25&stop=tick&stopAt=50");
 	await expect(field(page, "Seed")).toHaveValue("7");
 	await expect(field(page, "Founders")).toHaveValue("123");
-	await expect(field(page, "Species")).toHaveValue("neutral");
+	await expect(field(page, "Producer preset")).toHaveValue("neutral");
 	await expect(field(page, "Dispersal")).toHaveValue("0.2");
 	await expect(field(page, "Ticks/sec")).toHaveValue("25");
 	await expect(page.getByRole("combobox", { name: "Stop when" })).toHaveValue("tick");

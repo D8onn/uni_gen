@@ -3,7 +3,7 @@ import test from "node:test";
 import { parseSimulationParams, readableQuery, toSearchParams, validateSimulationParams } from "../src/utility/ecology/simulationParams.js";
 import { formatStart, MAX_START_LENGTH, startCellIds, validateStart } from "../src/utility/ecology/startArea.js";
 
-const PARAMS = { seed: 7, founders: 60, species: "evolving", dispersal: 0.2, speed: 10 };
+const PARAMS = { seed: 7, founders: 60, producerPreset: "evolving", dispersal: 0.2, speed: 10 };
 
 test("cell ids encode canonically: sorted, de-duplicated, consecutive ids merged into ranges", () => {
 	assert.equal(formatStart([33, 12, 10, 11, 20, 13, 14, 15, 16, 17, 18, 19, 10, 20]), "cells:10-20,33");
@@ -71,10 +71,10 @@ test("start is a URL setting: random is the default and left out, cells are stor
 	assert.equal(params.start, "cells:10-15,33");
 	const query = toSearchParams(params);
 	assert.equal(query.get("start"), "cells:10-15,33");
-	assert.equal(query.toString(), "seed=7&founders=1000&species=evolving&dispersal=0.1&speed=10&start=cells%3A10-15%2C33");
+	assert.equal(query.toString(), "seed=7&founders=1000&producerPreset=evolving&dispersal=0.1&speed=10&start=cells%3A10-15%2C33");
 	assert.deepEqual(parseSimulationParams(`?${query}`), params);
 	const readable = readableQuery(query);
-	assert.equal(readable, "seed=7&founders=1000&species=evolving&dispersal=0.1&speed=10&start=cells:10-15,33");
+	assert.equal(readable, "seed=7&founders=1000&producerPreset=evolving&dispersal=0.1&speed=10&start=cells:10-15,33");
 	assert.deepEqual(parseSimulationParams(`?${readable}`), params); // the readable form loads the same
 	assert.equal(validateSimulationParams({ ...PARAMS, start: "random" }).start, undefined);
 	assert.equal(validateSimulationParams({ ...PARAMS, start: "cells:1-3" }).start, "cells:1-3");
