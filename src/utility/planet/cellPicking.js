@@ -46,6 +46,13 @@ export function createClickDetector({ maxMove = 4, touchMaxMove = 10 } = {}) {
 			if (pinched || press === null || press.pointerId !== pointerId || press.button !== button || button !== 0) return false;
 			return Math.hypot(x - press.x, y - press.y) <= (press.pointerType === "touch" ? touchMaxMove : maxMove);
 		},
+		/** Forgets a pointer whose release was never seen, so a lost `pointerup` cannot leave every later tap counted as a pinch. */
+		forget(pointerId) {
+			down.delete(pointerId);
+			if (down.size > 0) return;
+			start = null;
+			several = false;
+		},
 		cancel() {
 			start = null;
 			down.clear();

@@ -93,6 +93,21 @@ test("a tap is a click with a looser limit than the mouse's, and matches its own
 	assert.equal(detector.up({ x: 100, y: 100, pointerId: 8 }), false, "another pointer's release");
 });
 
+test("a pointer whose release was lost is forgotten, so the next tap is not a pinch", () => {
+	const detector = createClickDetector();
+	detector.down({ x: 100, y: 100, pointerId: 1, pointerType: "touch" });
+	detector.down({ x: 100, y: 102, pointerId: 2, pointerType: "touch" });
+	detector.up({ x: 100, y: 102, pointerId: 2 });
+	detector.forget(1); // the first finger's release never arrived
+	detector.down({ x: 50, y: 50, pointerId: 3, pointerType: "touch" });
+	assert.equal(detector.up({ x: 50, y: 50, pointerId: 3 }), true);
+	detector.down({ x: 100, y: 100, pointerId: 4, pointerType: "touch" });
+	detector.down({ x: 140, y: 100, pointerId: 5, pointerType: "touch" });
+	detector.forget(4);
+	assert.equal(detector.up({ x: 140, y: 100, pointerId: 5 }), false, "a pinch whose other finger was forgotten still is one");
+	detector.forget(9); // a pointer never seen changes nothing
+});
+
 test("a pinch or two-finger gesture is never a click, however little the fingers move, and the next tap is", () => {
 	const detector = createClickDetector();
 	detector.down({ x: 100, y: 100, pointerId: 1, pointerType: "touch" });

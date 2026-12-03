@@ -109,6 +109,8 @@ test("a held Shift (an erase drag) keeps Space and R from firing, and the Shift-
 	await page.mouse.up();
 	await expect(status).toHaveText(/^\d+ cells?, URL/);
 
+	await page.waitForTimeout(300); // damping would keep turning the globe after a real orbit
+	const before = await cameraPosition(page);
 	await page.keyboard.down("Shift");
 	await page.mouse.move(x, y);
 	await page.mouse.down();
@@ -121,7 +123,7 @@ test("a held Shift (an erase drag) keeps Space and R from firing, and the Shift-
 	await page.waitForTimeout(300);
 	expect(await readTick(page), "no reset").toBe(1);
 	await expect(button(page, "Play"), "no toggle").toBeVisible();
-	expect(await cameraPosition(page)).toBeTruthy();
+	expect(await cameraPosition(page), "the Shift-drag did not orbit").toEqual(before);
 });
 
 test("Space with text held in the inspector toggles the run and leaves the selection alone", async ({ page }) => {

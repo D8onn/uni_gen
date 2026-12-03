@@ -121,6 +121,76 @@ test("text selected in a value that changes every tick keeps its text, and the v
 	await expect.poll(ticks).toBeGreaterThan(cleared);
 });
 
+/** Opens a running game, selects cell 4000 and the tick value in its panel, and checks the tick stays held over a few ticks. Returns the page's helpers and the held text. */
+async function holdTick(page) {
+	await openApp(page, "?seed=42&founders=2000&speed=20");
+	const at = await aimAt(page, 4000);
+	await page.mouse.click(at.x, at.y);
+	await expect(inspector(page)).toContainText("Water"); // the worker's answer has arrived
+	const tick = await rowValue(page, "Tick");
+	await selectValues(page, "Tick", "Tick");
+	await page.getByRole("button", { name: "Play", exact: true }).click();
+	const played = () => readNumber(stats(page), "Tick");
+	const started = await played();
+	await expect.poll(played).toBeGreaterThan(started + 5);
+	expect(await readSelection(page), "the tick value is held").toEqual({ text: tick, collapsed: false });
+	expect(await readNumber(inspector(page), "Tick"), "and shows its old text").toBe(Number(tick));
+	return { at, tick: Number(tick) };
+}
+
+test("a press on the globe releases a held selection: an orbit drag, a click on the selected cell, a click on another cell", async ({ page }) => {
+	const { at, tick } = await holdTick(page);
+	const ticks = () => readNumber(inspector(page), "Tick");
+	const released = async (label) => {
+		expect(await readSelection(page), `${label}: the selection is gone`).toEqual({ text: "", collapsed: true });
+		await expect.poll(ticks, `${label}: the tick updates again`).toBeGreaterThan(tick);
+	};
+
+	await page.mouse.move(at.x, at.y);
+	await page.mouse.down();
+	await page.mouse.move(at.x + 80, at.y + 20, { steps: 5 });
+	await page.mouse.up();
+	await released("orbit drag");
+
+	// The same again for a click on the selected cell and on another one.
+	for (const [label, cellId] of [["click on the selected cell", 4000], ["click on another cell", 4100]]) {
+		const target = await aimAt(page, cellId);
+		await rowValue(page, "Tick");
+		await selectValues(page, "Tick", "Tick");
+		const held = Number((await readSelection(page)).text);
+		await expect.poll(() => readNumber(stats(page), "Tick")).toBeGreaterThan(held + 5);
+		expect(await ticks(), `${label}: held before the click`).toBe(held);
+		await page.mouse.click(target.x, target.y);
+		expect(await readSelection(page), `${label}: the selection is gone`).toEqual({ text: "", collapsed: true });
+		await expect.poll(ticks, `${label}: the tick updates again`).toBeGreaterThan(held);
+	}
+});
+
+test("Close and Escape release a held selection", async ({ page }) => {
+	const { at } = await holdTick(page);
+	await page.getByRole("button", { name: "Close" }).click();
+	await expect(inspector(page)).toBeHidden();
+	expect(await readSelection(page), "Close: the selection is gone").toEqual({ text: "", collapsed: true });
+
+	await page.mouse.click(at.x, at.y);
+	await expect(inspector(page)).toContainText("Water");
+	await rowValue(page, "Tick");
+	await selectValues(page, "Tick", "Tick");
+	expect((await readSelection(page)).collapsed).toBe(false);
+	await page.keyboard.press("Escape");
+	await expect(inspector(page)).toBeHidden();
+	expect(await readSelection(page), "Escape: the selection is gone").toEqual({ text: "", collapsed: true });
+});
+
+test("collapsing the inspector releases a held selection", async ({ page }) => {
+	const { tick } = await holdTick(page);
+	await page.getByRole("button", { name: "Inspector details", exact: true }).click();
+	await expect(page.getByRole("button", { name: "Inspector details", exact: true })).toHaveAttribute("aria-expanded", "false");
+	expect(await readSelection(page), "collapsing: the selection is gone").toEqual({ text: "", collapsed: true });
+	await page.getByRole("button", { name: "Inspector details", exact: true }).click();
+	await expect.poll(() => readNumber(inspector(page), "Tick"), "the tick updates again").toBeGreaterThan(tick);
+});
+
 test("hiding the markers hides a selected group's patch, and showing them brings it back", async ({ page }) => {
 	await openApp(page);
 	const { x, y } = await aimAtMarker(page);

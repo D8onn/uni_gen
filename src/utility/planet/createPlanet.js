@@ -105,6 +105,8 @@ export async function createPlanet({
 		onCellClick: clicks.onClick,
 		// Calls `listener(group)` with the group (see `placeMarkers`) of the visible marker that is clicked, unless the terrain hides it. Returns a function that stops listening.
 		onMarkerClick: clicks.onMarkerClick,
+		// Calls `listener()` on every pointer press on the globe (any button, touch included, also while drawing a start area), before any click is judged. Returns a function that stops listening.
+		onPress: clicks.onPress,
 		// Tints the cells in `cellIds` (the patch of a selected group); an empty list clears it.
 		setGroupCells: groupCells.set,
 		// Calls `listener(null)`, or `listener({ cellId, x, y })` for the cell a click at the mouse pointer would select (the same terrain raycast), with the cell
@@ -268,6 +270,7 @@ function addCellClicks({ renderer, controls, picker, markers }) {
 	const detector = createClickDetector();
 	const listeners = new Set();
 	const markerListeners = new Set();
+	const pressListeners = new Set();
 	let paint = null; // the handler while drawing
 	let dragging = false;
 	let draggingPointer = null; // the pointer that is painting; a second finger is ignored
@@ -278,6 +281,7 @@ function addCellClicks({ renderer, controls, picker, markers }) {
 		dragging = false;
 		paint?.({ type: "up", cellId: cellAt(event), shift });
 	}
+	canvas.addEventListener("pointerdown", () => pressListeners.forEach((listener) => listener()));
 	canvas.addEventListener("pointerdown", (event) => {
 		if (paint !== null) {
 			if (event.button !== 0 || dragging) return;
@@ -297,6 +301,7 @@ function addCellClicks({ renderer, controls, picker, markers }) {
 		detector.cancel(); // a cancelled gesture, such as a pinch the browser took over, selects nothing
 		finishDrag(event);
 	});
+	canvas.addEventListener("lostpointercapture", (event) => detector.forget(event.pointerId)); // after the pointerup or pointercancel, or instead of a lost one
 	canvas.addEventListener("pointerup", (event) => {
 		if (dragging) return finishDrag(event);
 		if (paint !== null || !detector.up({ x: event.clientX, y: event.clientY, button: event.button, pointerId: event.pointerId })) return;
@@ -324,6 +329,10 @@ function addCellClicks({ renderer, controls, picker, markers }) {
 		onMarkerClick(listener) {
 			markerListeners.add(listener);
 			return () => markerListeners.delete(listener);
+		},
+		onPress(listener) {
+			pressListeners.add(listener);
+			return () => pressListeners.delete(listener);
 		},
 	};
 }

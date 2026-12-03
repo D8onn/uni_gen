@@ -35,7 +35,7 @@ test.describe("a 400 by 800 screen", () => {
 		await simulationToggle(page).click();
 		const { x, y } = await aimAt(page, 3000);
 		await page.mouse.click(x, y);
-		await expect(inspector(page)).toContainText("Cell 3000:");
+		await expect(inspector(page)).toContainText("Water"); // the worker's answer has arrived and filled the panel
 		await expect(inspectorToggle(page)).toHaveAttribute("aria-expanded", "true");
 		const details = await inspectorPanel(page).boundingBox();
 		expect(details.width * details.height, "the inspector's area").toBeLessThanOrEqual(half);
@@ -51,7 +51,7 @@ test.describe("a 400 by 800 screen", () => {
 		await openApp(page);
 		const { x, y } = await aimAt(page, 3000);
 		await page.mouse.click(x, y);
-		await expect(inspector(page)).toContainText("Cell 3000:");
+		await expect(inspector(page)).toContainText("Water"); // the worker's answer has arrived and filled the panel
 		const open = (await inspectorPanel(page).boundingBox()).height;
 
 		await inspectorToggle(page).focus();
