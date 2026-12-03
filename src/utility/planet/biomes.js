@@ -1,6 +1,7 @@
 // Biome ranges are documented in the README "Biome Classification" section.
 export const BIOMES = [
 	"Water",
+	"Lake",
 	"Mountains",
 	"Grasslands",
 	"Forest",
@@ -20,8 +21,13 @@ export const ARID_MOISTURE = 0.27;
 export const SEMIARID_MOISTURE = 0.45;
 export const HUMID_MOISTURE = 0.62;
 
-// Water, Mountains, and Beaches come from terrain alone and may border any biome.
-const TERRAIN_BIOMES = new Set(["Water", "Mountains", "Beaches"]);
+// "Water" is the ocean; every other body of water, and every filled depression, is a "Lake".
+export function isWaterBiome(biome) {
+	return biome === "Water" || biome === "Lake";
+}
+
+// Water, Lake, Mountains, and Beaches come from terrain alone and may border any biome.
+const TERRAIN_BIOMES = new Set(["Water", "Lake", "Mountains", "Beaches"]);
 
 // Climate biomes whose temperature-moisture ranges touch; any other pair needs a jump in climate.
 const CLIMATE_TRANSITIONS = [
@@ -51,7 +57,7 @@ export function classifyClimateBiome(temperature, moisture) {
 	return "Grasslands";
 }
 
-// `coastal` is true for land touching water; elevation is in the same units as maxElevation.
+// `coastal` is true for land touching water (the ocean or a lake); elevation is in the same units as maxElevation.
 export function classifyBiome({ elevation, temperature, moisture, coastal }, maxElevation) {
 	if (elevation < SEA_LEVEL * maxElevation) return "Water";
 	if (elevation > MOUNTAIN_LEVEL * maxElevation) return "Mountains";

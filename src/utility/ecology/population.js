@@ -1,4 +1,5 @@
 // Individual organisms of one abstract producer species that live on habitat cells; see the README.
+import { isWaterBiome } from "../planet/biomes.js";
 import { createSeededRandom } from "../planet/seededRandom.js";
 import { consumeResource, describeLimit, isWithinLimit, RESOURCES, stepHabitat } from "./habitat.js";
 
@@ -121,13 +122,13 @@ function startCells(world, habitable, placement) {
 	return ids;
 }
 
-// Places `initialCount` organisms on seeded random land cells (biome other than "Water"), or, with `placement` (an array of cell ids), only on those land cells.
+// Places `initialCount` organisms on seeded random land cells (any biome except "Water" and "Lake"), or, with `placement` (an array of cell ids), only on those land cells.
 export function createPopulation(world, { seed = 1, initialCount = 0, species = {}, placement } = {}) {
 	if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) {
 		throw new RangeError("seed must be an unsigned 32-bit integer.");
 	}
 	const resolved = resolveSpecies(species);
-	const habitable = world.cells.map((cell) => cell.biome !== "Water");
+	const habitable = world.cells.map((cell) => !isWaterBiome(cell.biome));
 	const landCellIds = startCells(world, habitable, placement);
 	const room = Math.min(resolved.maxOrganisms, landCellIds.length * resolved.maxPerCell);
 	if (!Number.isInteger(initialCount) || initialCount < 0 || initialCount > room) {

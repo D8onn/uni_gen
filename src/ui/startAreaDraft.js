@@ -1,4 +1,5 @@
 // The start area being drawn, as a set of land cell ids, and the brush that paints it; no DOM or Three.js, so it is testable in Node.
+import { isWaterBiome } from "../utility/planet/biomes.js";
 
 export const MAX_RINGS = 3;
 
@@ -61,7 +62,7 @@ export function createStartDraft(world) {
 			for (const covered of ringCells(world, id, stroke.rings)) {
 				if (stroke.erase) {
 					changed = cells.delete(covered) || changed;
-				} else if (world.cells[covered].biome !== "Water" && !cells.has(covered)) {
+				} else if (!isWaterBiome(world.cells[covered].biome) && !cells.has(covered)) {
 					cells.add(covered);
 					changed = true;
 				}

@@ -5,7 +5,7 @@ const number = (value, digits = 2) => value.toFixed(digits);
 const stock = (amount, capacity) => `${number(amount)} of ${number(capacity)}`;
 
 /**
- * `cell` is the world's cell (biome, elevation, river, neighbors) and `data` the worker's `cell` message
+ * `cell` is the world's cell (biome, elevation, lake level, river, neighbors) and `data` the worker's `cell` message
  * (`conditions`, `capacity`, `resources`, `organisms`, `tick`), or null before it arrives.
  * Returns `{ title, rows: [[label, value]], organisms }`; `organisms` is null without data, otherwise
  * `{ count, traits, list }` with the mean and standard deviation of each trait (null when the cell is empty).
@@ -13,6 +13,7 @@ const stock = (amount, capacity) => `${number(amount)} of ${number(capacity)}`;
 export function describeCell(cell, data) {
 	const rows = [
 		["Elevation", number(cell.elevation)],
+		...(cell.biome === "Lake" ? [["Lake level", number(cell.lakeLevel)]] : []),
 		["River", cell.hasRiver ? "yes" : "no"],
 		["Neighbors", `${cell.neighbors.length}${cell.neighbors.length === 5 ? " (pentagon)" : ""}`],
 	];

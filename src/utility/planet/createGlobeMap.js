@@ -197,6 +197,7 @@ export function createGlobeMap({
 			latitude,
 			elevation,
 			// Water depends only on elevation; land biomes are classified once the climate is known.
+			// Hydrology then turns the landlocked water, and every filled depression, into "Lake".
 			biome: elevation < SEA_LEVEL * MAX_ELEVATION ? "Water" : null,
 			neighbors: [...neighbors[id]].sort((a, b) => a - b),
 			boundaryFaceIds: [],
@@ -205,6 +206,19 @@ export function createGlobeMap({
 	});
 
 	for (const cell of cells) cell.slope = calculateSlope(cell, cells, radius);
+
+	// Drainage depends only on elevation and the below-sea cells. The climate below still sees only
+	// those cells as water, so the lakes leave the land's climate as it was.
+	const hydrology = calculateHydrology(cells);
+	const lakes = hydrology.lakes.map(({ id, level, cells: cellIds, outlet }) => ({ id, level, cellIds, outlet }));
+	for (const cell of cells) {
+		cell.flowTo = hydrology.flowTo[cell.id];
+		cell.flowAccumulation = hydrology.flowAccumulation[cell.id];
+		cell.drainageBasin = hydrology.drainageBasin[cell.id];
+		cell.hasRiver = hydrology.hasRiver[cell.id];
+		cell.lakeId = hydrology.lakeOfCell[cell.id];
+		cell.lakeLevel = cell.lakeId === null ? null : lakes[cell.lakeId].level;
+	}
 
 	const distancesToWater = calculateDistanceToWater(cells);
 	for (const cell of cells) cell.distanceToWater = distancesToWater[cell.id];
@@ -223,6 +237,12 @@ export function createGlobeMap({
 		return classifyBiome({ ...cell, coastal }, MAX_ELEVATION);
 	});
 	for (const cell of cells) cell.biome = primaryBiomes[cell.id];
+	// A lake is water like the ocean, so it has full moisture; distanceToWater stays the distance to the below-sea water.
+	for (const cell of cells) {
+		if (cell.lakeId === null) continue;
+		cell.biome = "Lake";
+		cell.moisture = 1;
+	}
 	const refinedBiomes = refineBiomes(cells);
 	for (const cell of cells) cell.biome = refinedBiomes[cell.id];
 
@@ -241,21 +261,16 @@ export function createGlobeMap({
 		});
 	}
 
-	const hydrology = calculateHydrology(cells);
 	for (const cell of cells) {
-		cell.flowTo = hydrology.flowTo[cell.id];
-		cell.flowAccumulation = hydrology.flowAccumulation[cell.id];
-		cell.drainageBasin = hydrology.drainageBasin[cell.id];
-		cell.hasRiver = hydrology.hasRiver[cell.id];
-	}
-
-	for (const cell of cells) {
+		// A lake is drawn at its surface level, never lower than the lowest land.
 		cell.surfaceElevation =
 			cell.biome === "Water"
 				? 0
-				: cell.biome === "Beaches"
-					? 0.025
-					: Math.max(cell.elevation, 0.025);
+				: cell.biome === "Lake"
+					? Math.max(cell.lakeLevel, 0.025)
+					: cell.biome === "Beaches"
+						? 0.025
+						: Math.max(cell.elevation, 0.025);
 		const treeRoll = random();
 		cell.hasTree = cell.biome === "Forest" && !cell.hasRiver && treeRoll < 0.025;
 	}
@@ -286,6 +301,7 @@ export function createGlobeMap({
 		estimatedPoleToPoleCells: Math.PI / meanNeighborAngle,
 		detail,
 		cells,
+		lakes,
 		faces,
 		edges,
 		biomes: BIOMES,
