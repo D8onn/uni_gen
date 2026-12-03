@@ -18,15 +18,15 @@ const RATE_WINDOW_MS = 1000;
  * `appliedRequest` is the running configure's `requestId`, an error's `requestId` that of the configure, stopWhen, or load it rejects (else null); a rejected configure leaves the run as it was.
  * `history` is `{ start, columns }`, the run's history samples (see `runHistory.js`) from index `start` on that earlier snapshots did not carry; a configure the worker accepts, a reset, or a new world starts the history over, so the next snapshot has `start` 0.
  * While a cell is being inspected, each snapshot is followed by a `cell` message with that cell's habitat and organisms (`inspectCell`).
- * `post(message, transferList)` receives the buffers to transfer. `now`, `schedule`, and `cancel` are injectable so tests can drive the clock.
+ * `post(message, transferList)` receives the buffers to transfer. `now`, `schedule`, `cancel`, and the `simulation` it drives are injectable so tests can drive the clock and benchmarks can time the simulation they post.
  */
 export function createSimulationController({
 	post,
 	now = () => performance.now(),
 	schedule = setTimeout,
 	cancel = clearTimeout,
+	simulation = createSimulation(),
 }) {
-	const simulation = createSimulation();
 	let configured = false;
 	let speed = 1;
 	let running = false;
