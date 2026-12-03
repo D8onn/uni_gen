@@ -2,12 +2,9 @@
 import { createHabitat, getCellHabitat, getResourceFill } from "./habitat.js";
 import {
 	createPopulation,
-	getCellCounts,
 	getCellOrganisms,
-	getCellTraitMeans,
 	getDispersalRegions,
-	getGroupDivergence,
-	getPopulationSummary,
+	scanPopulation,
 	stepPopulation,
 } from "./population.js";
 import { createHistory, HISTORY_INTERVAL, historyIncrement, recordSample } from "./runHistory.js";
@@ -140,20 +137,21 @@ export function createSimulation() {
 		// Plain data safe to post to the main thread; `cells` holds one entry per cell id and is a fresh copy each call.
 		snapshot() {
 			const { params, habitat, population, regions, stopped, extinctTick } = requireState();
+			const { summary, occupied, divergence, counts, traitMeans } = scanPopulation(population, regions.regionOfCell);
 			return {
 				params: { ...params },
 				stopped: stopped && { ...stopped },
 				extinctTick,
-				summary: getPopulationSummary(population),
+				summary,
 				maxPerCell: population.species.maxPerCell,
-				groups: { regions: regions.regionCount, ...getGroupDivergence(population, regions.regionOfCell) },
+				groups: { regions: regions.regionCount, occupied, divergence },
 				// The habitat conditions that change with the season.
 				conditions: { temperature: Float32Array.from(habitat.conditions.temperature), light: Float32Array.from(habitat.conditions.light) },
 				cells: {
 					waterFill: getResourceFill(habitat, "water"),
 					nutrientFill: getResourceFill(habitat, "nutrients"),
-					count: getCellCounts(population),
-					...getCellTraitMeans(population),
+					count: counts,
+					...traitMeans,
 					region: Int32Array.from(regions.regionOfCell),
 				},
 			};

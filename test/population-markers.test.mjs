@@ -168,3 +168,89 @@ test("a single marker's patch is every occupied cell", () => {
 	const [marker] = placeMarkers(world, counts, SMALL_UNIT);
 	assert.deepEqual(marker.cells, [...counts.keys()].filter((id) => counts[id] > 0));
 });
+
+// The straightforward version `placeMarkers` replaced, sorting each split's cells with a comparator; the fast one must give the same markers, cell for cell.
+// The member cell nearest the group's organism-weighted centre, or the heaviest member if the centre cancels out.
+function referenceChooseCell(centers, ids, weights) {
+	const centre = [0, 0, 0];
+	ids.forEach((id, index) => {
+		for (let axis = 0; axis < 3; axis++) centre[axis] += centers[id][axis] * weights[index];
+	});
+	const canceled = Math.hypot(...centre) < 1e-9;
+	let best = null;
+	let bestScore = -Infinity;
+	ids.forEach((id, index) => {
+		const cell = centers[id];
+		const score = canceled ? weights[index] : cell[0] * centre[0] + cell[1] * centre[1] + cell[2] * centre[2];
+		if (score > bestScore) [best, bestScore] = [id, score];
+	});
+	return best;
+}
+
+function referencePlaceMarkers(world, count, unit) {
+	let total = 0;
+	for (const organisms of count) total += organisms;
+	if (total === 0) return [];
+	const groups = Math.min(MAX_MARKERS, Math.max(1, Math.round(total / unit)));
+	const groupEnd = (group) => Math.round((total * (group + 1)) / groups);
+	const centers = world.cells.map((cell) => cell.center);
+	const coordinates = [0, 1, 2].map((axis) => Float64Array.from(centers, (center) => center[axis]));
+	const markers = [];
+
+	// `ids` and `weights` list the cells and organisms of groups `first` up to (not including) `last`.
+	function split(ids, weights, first, last, depth) {
+		const before = first === 0 ? 0 : groupEnd(first - 1);
+		if (last - first === 1) {
+			markers.push({
+				cellId: referenceChooseCell(centers, ids, weights),
+				organisms: weights.reduce((total, weight) => total + weight, 0),
+				cells: [...ids].sort((a, b) => a - b),
+			});
+			return;
+		}
+		const middle = first + Math.floor((last - first) / 2);
+		const coordinate = coordinates[depth % 3];
+		const order = ids.map((_, index) => index).sort((a, b) => coordinate[ids[a]] - coordinate[ids[b]] || ids[a] - ids[b]);
+		let toLeft = groupEnd(middle - 1) - before;
+		const left = { ids: [], weights: [] };
+		const right = { ids: [], weights: [] };
+		for (const index of order) {
+			const taken = Math.min(weights[index], toLeft);
+			if (taken > 0) {
+				left.ids.push(ids[index]);
+				left.weights.push(taken);
+			}
+			if (taken < weights[index]) {
+				right.ids.push(ids[index]);
+				right.weights.push(weights[index] - taken);
+			}
+			toLeft -= taken;
+		}
+		split(left.ids, left.weights, first, middle, depth + 1);
+		split(right.ids, right.weights, middle, last, depth + 1);
+	}
+
+	const ids = [];
+	const weights = [];
+	count.forEach((organisms, id) => {
+		if (organisms > 0) {
+			ids.push(id);
+			weights.push(organisms);
+		}
+	});
+	split(ids, weights, 0, groups, 0);
+	return markers;
+}
+
+test("the markers equal the straightforward version's, cell for cell, on random counts", () => {
+	const random = createSeededRandom(21);
+	const counts = [];
+	for (const total of [1, 99, 150, 1234, 4321, 12000, 40000]) counts.push(randomCounts(total, total));
+	for (let index = 0; index < 20; index++) {
+		counts.push(Uint32Array.from(world.cells, (cell) => (cell.biome !== "Water" && random() < 0.5 ? Math.floor(random() * 51) : 0)));
+	}
+	counts.push(new Uint32Array(world.cells.length), Array.from({ length: world.cells.length }, (_, id) => (id % 3 === 0 ? 7 : 0)));
+	for (const count of counts) {
+		for (const unit of [SMALL_UNIT, LARGE_UNIT]) assert.deepEqual(placeMarkers(world, count, unit), referencePlaceMarkers(world, count, unit));
+	}
+});
