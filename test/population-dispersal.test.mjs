@@ -54,9 +54,9 @@ test("without dispersal, populations reproduce the WG-11 results exactly", () =>
 	// Hashes from the WG-11 module (seed 9, 40 founders, 200 ticks) before dispersal existed, run on this world by `node scripts/pinned-run-values.mjs`.
 	// (On the world before the lakes of UNI-30 they were 1c96cbe8... and d9aa8d80....)
 	const expected = [
-		[{}, "4853d90edb0e790ab104aa37bd2764f2f4b133b246daa002cb326cb1cee0142a"],
-		[{ dispersalChance: 0 }, "4853d90edb0e790ab104aa37bd2764f2f4b133b246daa002cb326cb1cee0142a"],
-		[EVOLVING_PRODUCER, "c522db0a1ce75fc7ae4aba1c9ded5f7609ed2a05316066fbf7dacdc3c44bd2ec"],
+		[{}, "bafb7ef5c441145c0c47639a5bdc11dcd1a83f78d05531d4f1af2897fdcee5b7"],
+		[{ dispersalChance: 0 }, "bafb7ef5c441145c0c47639a5bdc11dcd1a83f78d05531d4f1af2897fdcee5b7"],
+		[EVOLVING_PRODUCER, "8547bd4365680594a469dd0c9341d1ae06326e2e7c1441df810d3a407536cafa"],
 	];
 	for (const [species, hash] of expected) {
 		const { habitat, population } = setup(world, { seed: 9, initialCount: 40, species });
@@ -158,11 +158,11 @@ test("dispersal regions are the connected land areas, and organisms never leave 
 	assert.deepEqual(getDispersalRegions(population, habitat), { regionOfCell: [0, 0, -1, 1, 1, 2], regionCount: 3 });
 	assert.throws(() => getDispersalRegions(population, createHabitat(lineWorld(2))), RangeError);
 
-	// This globe has five land regions; the founders all land in the largest.
+	// This globe has four land regions; the founders all land in the largest.
 	const globe = createGlobeMap({ poleToPoleCells: 20, seed: 2 });
 	const state = setup(globe, { seed: 4, initialCount: 30, species: { ...EVOLVING_PRODUCER, dispersalChance: 0.3 } });
 	const { regionOfCell, regionCount } = getDispersalRegions(state.population, state.habitat);
-	assert.equal(regionCount, 5);
+	assert.equal(regionCount, 4);
 	const firstCells = [];
 	for (const cell of globe.cells) {
 		assert.equal(regionOfCell[cell.id] === -1, isWaterBiome(cell.biome));

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { calculateHydrology, MIN_LAKE_CELLS } from "../src/utility/planet/hydrology.js";
+import { calculateHydrology, MIN_LAKE_CELLS, MIN_SEA_CELLS } from "../src/utility/planet/hydrology.js";
 import { createMinHeap } from "../src/utility/planet/minHeap.js";
 import { createSeededRandom } from "../src/utility/planet/seededRandom.js";
 
@@ -77,6 +77,33 @@ test("the largest connected body of below-sea water is the ocean and every other
 	const mirrored = calculateHydrology(createRow([...elevations].reverse(), water.map((id) => last - id)));
 	assert.deepEqual([...mirrored.ocean], [0, 0, 0, 0, 0, 0, 1, 1, 1]);
 	assert.deepEqual(mirrored.lakes, [{ id: 0, level: 0.2, cells: [1, 2, 3], outlet: 4 }]);
+});
+
+test("a landlocked sea of at least the sea size is ocean-like: it floods nothing and rivers end there; a smaller one is a lake", () => {
+	// Cells 0-3 are the ocean (4 cells); 7-9 are a landlocked below-sea body of 3 behind a pass at cell 5 (0.4) and low land at 6 (0.2).
+	const row = createRow([-0.2, -0.2, -0.2, -0.2, 0.1, 0.4, 0.2, -0.1, -0.1, -0.1, 0.5], [0, 1, 2, 3, 7, 8, 9]);
+
+	const sea = calculateHydrology(row, { minSeaCells: 3 });
+	assert.deepEqual([...sea.ocean], [1, 1, 1, 1, 0, 0, 0, 1, 1, 1, 0]);
+	assert.deepEqual(sea.lakes, []);
+	assert.deepEqual(sea.flowTo, [null, null, null, null, 3, 4, 7, null, null, null, 9]);
+	// The land beside the sea drains downhill into it, and its flow ends there.
+	assert.deepEqual(sea.flowAccumulation, [0, 0, 0, 0, 2, 1, 1, 0, 0, 0, 1]);
+	assert.deepEqual(sea.drainageBasin, [null, null, null, null, 4, 4, 6, null, null, null, 10]);
+
+	const lake = calculateHydrology(row, { minSeaCells: 4 });
+	assert.deepEqual([...lake.ocean], [1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0]);
+	assert.deepEqual(lake.lakes, [{ id: 0, level: 0.4, cells: [6, 7, 8, 9], outlet: 5 }]);
+	assert.deepEqual(lake.flowTo, [null, null, null, null, 3, 4, 5, 6, 7, 8, 9]);
+
+	// The default is the exported sea size.
+	assert.deepEqual(calculateHydrology(row), calculateHydrology(row, { minSeaCells: MIN_SEA_CELLS }));
+});
+
+test("the largest body is the ocean even when it is smaller than the sea size", () => {
+	const hydrology = calculateHydrology(createRow([-0.2, 0.1, 0.4, 0.2], [0]), { minSeaCells: 10 });
+
+	assert.deepEqual([...hydrology.ocean], [1, 0, 0, 0]);
 });
 
 test("equal bodies of water: the one with the lowest cell id is the ocean", () => {

@@ -3,7 +3,7 @@ import test from "node:test";
 import { createStartDraft } from "../src/ui/startAreaDraft.js";
 import { createPopulation } from "../src/utility/ecology/population.js";
 import { isWaterBiome, SEA_LEVEL } from "../src/utility/planet/biomes.js";
-import { MIN_LAKE_CELLS } from "../src/utility/planet/hydrology.js";
+import { MIN_LAKE_CELLS, MIN_SEA_CELLS } from "../src/utility/planet/hydrology.js";
 import { createGlobeMap } from "../src/utility/planet/createGlobeMap.js";
 import { getSurfaceType, SURFACE_COLORS } from "../src/utility/planet/planetMeshData.js";
 import { summarizeWorld } from "../src/utility/planet/worldDiagnostics.js";
@@ -54,18 +54,30 @@ test("no river or land cell flows to a higher neighbor, on every fixed seed", ()
 	}
 });
 
-test("the ocean is the largest connected body of below-sea water and every other body is a lake", () => {
+test("the ocean is the largest connected body of below-sea water, other bodies from the sea size up are seas, and smaller ones are lakes", () => {
 	for (const seed of SEEDS) {
 		const globe = world(80, seed);
 		const bodies = components(globe, belowSea);
 		const largest = bodies.reduce((best, body) => (body.length > best.length ? body : best));
-		const ocean = globe.cells.filter((cell) => cell.biome === "Water").map((cell) => cell.id);
-		assert.deepEqual(ocean, largest, `seed ${seed}`);
+		const water = new Set(globe.cells.filter((cell) => cell.biome === "Water").map((cell) => cell.id));
+		let seas = 0;
 		for (const body of bodies) {
-			if (body === largest) continue;
-			for (const id of body) assert.equal(globe.cells[id].biome, "Lake", `seed ${seed}, cell ${id}`);
+			const isSea = body === largest || body.length >= MIN_SEA_CELLS;
+			if (isSea) seas++;
+			for (const id of body) assert.equal(globe.cells[id].biome, isSea ? "Water" : "Lake", `seed ${seed}, cell ${id} of a body of ${body.length}`);
 		}
-		assert.ok(bodies.length > 1, `seed ${seed} has landlocked water`);
+		assert.equal(water.size, bodies.filter((body) => body === largest || body.length >= MIN_SEA_CELLS).reduce((sum, body) => sum + body.length, 0));
+		assert.ok(seas > 1, `seed ${seed} has landlocked seas besides the ocean`);
+		assert.ok(bodies.some((body) => body.length < MIN_SEA_CELLS), `seed ${seed} has landlocked lakes below the sea size`);
+	}
+});
+
+test("land lost to lakes stays under about 5% of the land that would exist without them", () => {
+	for (const seed of SEEDS) {
+		const globe = world(80, seed);
+		const land = globe.cells.filter((cell) => !belowSea(cell));
+		const lost = land.filter((cell) => cell.biome === "Lake").length;
+		assert.ok(lost / land.length < 0.05, `seed ${seed}: ${((100 * lost) / land.length).toFixed(1)}%`);
 	}
 });
 

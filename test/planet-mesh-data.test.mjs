@@ -40,8 +40,8 @@ test("mesh data matches the geometry rendered before world data was split out", 
 	// (the old renderer draws the world data of this checkout, with Lake added to its colour table). Never from the code under test.
 	// Before the lakes (UNI-30) they were 795ed608... and 3f3ac69f..., from the old renderer at 013ac39; the same script with `--world` at the pre-lake tree reproduces them.
 	const goldenHashes = [
-		[80, 12345, "34d7ddc0260ec0ddc0bb5509d97e801e2f9a7941a56588ec1d8585d4e4773dea"],
-		[20, 42, "5444983bba95bd9aebb5b6edc7c3b45e7905a1598f8a2e748b4dd0918b53425c"],
+		[80, 12345, "2f32a24dcbfe74a3db2f48aeb4b0ba8297822ea32829c617c07256e7e0a8df50"],
+		[20, 42, "1cb245596c9c4e7db548d17b101e518368a60232b6806c1e5c6e513c32e4c5a6"],
 	];
 	for (const [poleToPoleCells, seed, expected] of goldenHashes) {
 		const world = createGlobeMap({ poleToPoleCells, seed, radius: 10 });
