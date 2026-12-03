@@ -81,6 +81,55 @@ test("a click is a release near where the press began; a drag, another button, o
 	assert.equal(loose.up({ x: 15, y: 10 }), true);
 });
 
+test("a tap is a click with a looser limit than the mouse's, and matches its own pointer", () => {
+	const detector = createClickDetector();
+	detector.down({ x: 100, y: 100, pointerId: 7, pointerType: "touch" });
+	assert.equal(detector.up({ x: 107, y: 105, pointerId: 7 }), true, "a finger shakes more than 4 pixels");
+	detector.down({ x: 100, y: 100, pointerId: 7, pointerType: "touch" });
+	assert.equal(detector.up({ x: 120, y: 100, pointerId: 7 }), false, "a swipe is not a tap");
+	detector.down({ x: 100, y: 100, pointerId: 1, pointerType: "mouse" });
+	assert.equal(detector.up({ x: 107, y: 100, pointerId: 1 }), false, "the mouse keeps its 4 pixels");
+	detector.down({ x: 100, y: 100, pointerId: 7, pointerType: "touch" });
+	assert.equal(detector.up({ x: 100, y: 100, pointerId: 8 }), false, "another pointer's release");
+});
+
+test("a pointer whose release was lost is forgotten, so the next tap is not a pinch", () => {
+	const detector = createClickDetector();
+	detector.down({ x: 100, y: 100, pointerId: 1, pointerType: "touch" });
+	detector.down({ x: 100, y: 102, pointerId: 2, pointerType: "touch" });
+	detector.up({ x: 100, y: 102, pointerId: 2 });
+	detector.forget(1); // the first finger's release never arrived
+	detector.down({ x: 50, y: 50, pointerId: 3, pointerType: "touch" });
+	assert.equal(detector.up({ x: 50, y: 50, pointerId: 3 }), true);
+	detector.down({ x: 100, y: 100, pointerId: 4, pointerType: "touch" });
+	detector.down({ x: 140, y: 100, pointerId: 5, pointerType: "touch" });
+	detector.forget(4);
+	assert.equal(detector.up({ x: 140, y: 100, pointerId: 5 }), false, "a pinch whose other finger was forgotten still is one");
+	detector.forget(9); // a pointer never seen changes nothing
+});
+
+test("a pinch or two-finger gesture is never a click, however little the fingers move, and the next tap is", () => {
+	const detector = createClickDetector();
+	detector.down({ x: 100, y: 100, pointerId: 1, pointerType: "touch" });
+	detector.down({ x: 100, y: 102, pointerId: 2, pointerType: "touch" });
+	assert.equal(detector.up({ x: 100, y: 102, pointerId: 2 }), false, "the second finger lifts where it landed");
+	assert.equal(detector.up({ x: 100, y: 100, pointerId: 1 }), false, "and so does the first");
+	detector.down({ x: 50, y: 50, pointerId: 3, pointerType: "touch" });
+	assert.equal(detector.up({ x: 50, y: 50, pointerId: 3 }), true, "a tap after the pinch");
+
+	detector.down({ x: 100, y: 100, pointerId: 4, pointerType: "touch" });
+	detector.down({ x: 140, y: 100, pointerId: 5, pointerType: "touch" });
+	assert.equal(detector.up({ x: 100, y: 100, pointerId: 4 }), false, "the first finger lifts first, where it began");
+	assert.equal(detector.up({ x: 140, y: 100, pointerId: 5 }), false);
+
+	detector.down({ x: 100, y: 100, pointerId: 6, pointerType: "touch" });
+	detector.down({ x: 100, y: 100, pointerId: 7, pointerType: "touch" });
+	detector.cancel();
+	assert.equal(detector.up({ x: 100, y: 100, pointerId: 6 }), false, "cancelled");
+	detector.down({ x: 9, y: 9, pointerId: 8, pointerType: "touch" });
+	assert.equal(detector.up({ x: 9, y: 9, pointerId: 8 }), true, "a cancel clears the pinch");
+});
+
 test("a cell's outline is its boundary corners in order, just above the surface", () => {
 	const world = worlds[1];
 	const pentagon = world.cells.find((cell) => cell.neighbors.length === 5);

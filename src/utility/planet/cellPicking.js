@@ -21,22 +21,42 @@ export function getCellOfTriangle(cellVertexStart, triangle) {
 }
 
 /**
- * Tells a click from the start of a drag (such as orbiting). `down` records where a press began; `up` returns true when
- * the same button is released within `maxMove` pixels of that spot, and false for a drag or an unmatched release.
+ * Tells a click (or a tap) from the start of a drag (such as orbiting) or a pinch. `down` records where a press began; `up` returns true when
+ * the same pointer's primary button is released within `maxMove` pixels of that spot (`touchMaxMove` for a finger, which shakes more), and false for a drag or an unmatched release.
+ * A press and release are matched by `pointerId`. Once a second pointer goes down, as in a pinch, nothing counts as a click until every pointer is up again.
  */
-export function createClickDetector({ maxMove = 4 } = {}) {
+export function createClickDetector({ maxMove = 4, touchMaxMove = 10 } = {}) {
 	let start = null;
+	const down = new Set(); // the pointers now pressed
+	let several = false; // a second pointer joined: a pinch, whose release is never a click
 	return {
-		down({ x, y, button = 0 }) {
-			start = { x, y, button };
+		down({ x, y, button = 0, pointerId = 0, pointerType = "mouse" }) {
+			down.add(pointerId);
+			several ||= down.size > 1;
+			start = { x, y, button, pointerId, pointerType };
 		},
-		up({ x, y, button = 0 }) {
+		up({ x, y, button = 0, pointerId = 0 }) {
 			const press = start;
+			down.delete(pointerId);
+			const pinched = several;
+			if (down.size === 0) {
+				start = null;
+				several = false;
+			}
+			if (pinched || press === null || press.pointerId !== pointerId || press.button !== button || button !== 0) return false;
+			return Math.hypot(x - press.x, y - press.y) <= (press.pointerType === "touch" ? touchMaxMove : maxMove);
+		},
+		/** Forgets a pointer whose release was never seen, so a lost `pointerup` cannot leave every later tap counted as a pinch. */
+		forget(pointerId) {
+			down.delete(pointerId);
+			if (down.size > 0) return;
 			start = null;
-			return press !== null && press.button === button && button === 0 && Math.hypot(x - press.x, y - press.y) <= maxMove;
+			several = false;
 		},
 		cancel() {
 			start = null;
+			down.clear();
+			several = false;
 		},
 	};
 }

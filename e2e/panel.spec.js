@@ -105,8 +105,8 @@ test("every view shows its legend and repaints the globe", async ({ page }) => {
 	for (const { id, label } of CELL_VIEWS) {
 		await view.selectOption(id);
 		const legend = getViewLegend(id);
-		// The legend is a plain div, so look in the panel's divs (the view's own option is not in one).
-		const inLegend = (text) => panel(page).locator("div").getByText(text, { exact: true }).first();
+		// The legend is a plain div, so look in the panel's divs that hold no select (the view's own option is in the select's).
+		const inLegend = (text) => panel(page).locator("div:not(:has(select))").getByText(text, { exact: true }).first();
 		await expect(inLegend(legend.stops ? `${legend.title} (unitless)` : legend.title), `${label}: title`).toBeVisible();
 		for (const text of [legend.note, legend.low, legend.high, ...(legend.swatches ?? []).map((swatch) => swatch.label)].filter(Boolean)) {
 			await expect(inLegend(text), `${label}: ${text}`).toBeVisible();

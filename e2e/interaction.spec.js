@@ -182,6 +182,15 @@ test("Close and Escape release a held selection", async ({ page }) => {
 	expect(await readSelection(page), "Escape: the selection is gone").toEqual({ text: "", collapsed: true });
 });
 
+test("collapsing the inspector releases a held selection", async ({ page }) => {
+	const { tick } = await holdTick(page);
+	await page.getByRole("button", { name: "Inspector details", exact: true }).click();
+	await expect(page.getByRole("button", { name: "Inspector details", exact: true })).toHaveAttribute("aria-expanded", "false");
+	expect(await readSelection(page), "collapsing: the selection is gone").toEqual({ text: "", collapsed: true });
+	await page.getByRole("button", { name: "Inspector details", exact: true }).click();
+	await expect.poll(() => readNumber(inspector(page), "Tick"), "the tick updates again").toBeGreaterThan(tick);
+});
+
 test("hiding the markers hides a selected group's patch, and showing them brings it back", async ({ page }) => {
 	await openApp(page);
 	const { x, y } = await aimAtMarker(page);

@@ -1,5 +1,6 @@
 // Panel for the clicked cell (its world data and, from the worker, its habitat and organisms) or the clicked marker's group, kept current as ticks advance.
 import { describeCell } from "./cellDescription.js";
+import { makeCollapsible } from "./collapsible.js";
 import { dropSelectionIn, setText, syncChildren } from "./inPlace.js";
 import { createInspection, shouldClearOnKey } from "./inspection.js";
 import { describeGroup, followGroup } from "./markerGroups.js";
@@ -28,13 +29,18 @@ function element(tag, { style, text, ...properties } = {}, children = []) {
  * the worker is asked to inspect it (`client.inspect`), and the panel updates with each `cell` message that follows every snapshot.
  * Clicking a marker selects its group instead (`planet.onMarkerClick`): the panel shows its organism count and patch, the planet tints the patch's cells,
  * and `views.onMarkers` moves the selection to the group that continues it after each snapshot (see `followGroup`), clearing it when none does.
- * The panel is built once and its text is changed in place (see `setText` and `syncChildren`), so text the user has selected stays selected, and copyable, while the simulation runs: a selected value keeps its text (the rest of the panel goes on updating) until the selection is cleared, a press on the globe (an orbit drag or any click), Close or Escape.
+ * The panel can be collapsed to its title (the toggle beside Close), and is capped to part of a small screen (see `makeCollapsible`).
+ * The panel is built once and its text is changed in place (see `setText` and `syncChildren`), so text the user has selected stays selected, and copyable, while the simulation runs: a selected value keeps its text (the rest of the panel goes on updating) until the selection is cleared, a press on the globe (an orbit drag or any click), Close, Escape or collapsing the panel.
  */
 export function createCellInspector({ planet, client, views }) {
 	const inspection = createInspection({ planet, client });
 	let group = null; // the selected marker's group, instead of a cell
 	const title = element("strong");
 	const close = element("button", { type: "button", text: "Close", style: "font: inherit; cursor: pointer;" });
+	const glyph = element("span");
+	glyph.setAttribute("aria-hidden", "true");
+	const toggle = element("button", { type: "button", style: "font: inherit; cursor: pointer;" }, [glyph]);
+	toggle.setAttribute("aria-label", "Inspector details");
 	const details = element("div");
 	const organismCount = element("div", { style: "margin-top: 8px;" });
 	const traitRows = element("div");
@@ -43,9 +49,12 @@ export function createCellInspector({ planet, client, views }) {
 	const table = element("table", { style: TABLE_STYLE }, [element("thead", {}, [header]), list]);
 	const body = element("div", { style: "margin-top: 8px;" }, [details, organismCount, traitRows, table]);
 	const panel = element("section", { style: PANEL_STYLE }, [
-		element("div", { style: ROW_STYLE }, [title, close]),
+		element("div", { style: ROW_STYLE }, [title, element("div", { style: "display: flex; gap: 6px;" }, [toggle, close])]),
 		body,
 	]);
+	panel.dataset.panel = "inspector";
+	toggle.addEventListener("click", () => toggle.getAttribute("aria-expanded") === "true" && dropSelectionIn(panel)); // collapsing hides held values, so they are let go like Close does; runs before the collapse hides the body
+	makeCollapsible({ toggle, glyph, body });
 	document.body.appendChild(panel);
 
 	const showRow = (row, [label, value]) => {
