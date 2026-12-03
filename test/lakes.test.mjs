@@ -3,6 +3,7 @@ import test from "node:test";
 import { createStartDraft } from "../src/ui/startAreaDraft.js";
 import { createPopulation } from "../src/utility/ecology/population.js";
 import { isWaterBiome, SEA_LEVEL } from "../src/utility/planet/biomes.js";
+import { MIN_LAKE_CELLS } from "../src/utility/planet/hydrology.js";
 import { createGlobeMap } from "../src/utility/planet/createGlobeMap.js";
 import { getSurfaceType, SURFACE_COLORS } from "../src/utility/planet/planetMeshData.js";
 import { summarizeWorld } from "../src/utility/planet/worldDiagnostics.js";
@@ -171,4 +172,23 @@ test("lakes are water for the simulation and the start area: no founder, start c
 	draft.begin(lake.id, { erase: false, rings: 3 });
 	draft.end();
 	for (const id of draft.cells) assert.ok(!isWaterBiome(globe.cells[id].biome), `cell ${id}`);
+});
+
+test("a depression of land alone is a lake only from the minimum size up; smaller ones are filled in and drain downhill", () => {
+	for (const seed of SEEDS) {
+		const globe = world(80, seed);
+		for (const lake of globe.lakes) {
+			const landlocked = lake.cellIds.some((id) => belowSea(globe.cells[id]));
+			assert.ok(landlocked || lake.cellIds.length >= MIN_LAKE_CELLS, `seed ${seed}, lake ${lake.id}`);
+		}
+		assert.ok(globe.filledCellIds.length > 0, `seed ${seed}`);
+		assert.deepEqual(globe.filledCellIds, [...globe.filledCellIds].sort((a, b) => a - b));
+		for (const id of globe.filledCellIds) {
+			const cell = globe.cells[id];
+			assert.ok(!isWaterBiome(cell.biome), `seed ${seed}, cell ${id} is land`);
+			assert.ok(globe.cells[cell.flowTo].elevation <= cell.elevation, `seed ${seed}, cell ${id}`);
+		}
+		const { lakes } = summarizeWorld(globe);
+		assert.equal(lakes.filledCells, globe.filledCellIds.length);
+	}
 });

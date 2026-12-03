@@ -54,9 +54,9 @@ test("without dispersal, populations reproduce the WG-11 results exactly", () =>
 	// Hashes from the WG-11 module (seed 9, 40 founders, 200 ticks) before dispersal existed, run on this world by `node scripts/pinned-run-values.mjs`.
 	// (On the world before the lakes of UNI-30 they were 1c96cbe8... and d9aa8d80....)
 	const expected = [
-		[{}, "b9948db7f1ff9d870dfa0c1a6190ff0c5991cb1f712b1288cc650abda8ea6ccf"],
-		[{ dispersalChance: 0 }, "b9948db7f1ff9d870dfa0c1a6190ff0c5991cb1f712b1288cc650abda8ea6ccf"],
-		[EVOLVING_PRODUCER, "87fe095356f728076eedec0a157b0f2a7cca5c54e73a30139256b6b20e93a67a"],
+		[{}, "4853d90edb0e790ab104aa37bd2764f2f4b133b246daa002cb326cb1cee0142a"],
+		[{ dispersalChance: 0 }, "4853d90edb0e790ab104aa37bd2764f2f4b133b246daa002cb326cb1cee0142a"],
+		[EVOLVING_PRODUCER, "c522db0a1ce75fc7ae4aba1c9ded5f7609ed2a05316066fbf7dacdc3c44bd2ec"],
 	];
 	for (const [species, hash] of expected) {
 		const { habitat, population } = setup(world, { seed: 9, initialCount: 40, species });

@@ -11,7 +11,7 @@ import { createGlobeMap } from "../src/utility/planet/createGlobeMap.js";
 // The helpers below copy those in simulation.test.mjs, which does not export them.
 const CELLS = 20;
 const PARAMS = { seed: 7, founders: 60, species: "evolving", dispersal: 0.2, speed: 10 };
-const EXTINCT = { ...PARAMS, seed: 39, founders: 2 }; // dies out at tick 132 on the 20-cell world
+const EXTINCT = { ...PARAMS, seed: 35, founders: 2 }; // dies out at tick 117 on the 20-cell world
 
 const worlds = new Map();
 function worldFor(seed) {
@@ -143,14 +143,14 @@ test("count conditions stop on the reference run's first crossing", () => {
 test("an extinct run reports its extinction tick, with or without a stop condition", () => {
 	const plain = configured(EXTINCT);
 	assert.equal(plain.step(200), null);
-	assert.equal(plain.snapshot().extinctTick, 132);
+	assert.equal(plain.snapshot().extinctTick, 117);
 	assert.equal(plain.snapshot().summary.count, 0);
 	assert.equal(plain.snapshot().summary.tick, 200);
-	assert.equal(referenceCounts(EXTINCT, 200).find(({ count }) => count === 0).tick, 132);
+	assert.equal(referenceCounts(EXTINCT, 200).find(({ count }) => count === 0).tick, 117);
 	const stopping = configured({ ...EXTINCT, stop: "extinct" });
-	assert.deepEqual(stopping.step(200), { reason: "extinct", tick: 132 });
-	assert.equal(stopping.snapshot().summary.tick, 132);
-	assert.equal(stopping.snapshot().extinctTick, 132);
+	assert.deepEqual(stopping.step(200), { reason: "extinct", tick: 117 });
+	assert.equal(stopping.snapshot().summary.tick, 117);
+	assert.equal(stopping.snapshot().extinctTick, 117);
 });
 
 test("zero founders never count as extinct and cannot stop on extinction", () => {
@@ -189,7 +189,7 @@ test("a fired condition is spent until reset, configure, or a new condition", ()
 });
 
 test("a spent count condition does not fire again when the count crosses its limit a second time", () => {
-	const limit = 296;
+	const limit = 210;
 	const reference = referenceCounts(PARAMS, 200);
 	const crossings = reference.filter(({ tick, count }) => count > limit && (tick === 1 ? PARAMS.founders : reference[tick - 2].count) <= limit);
 	assert.ok(crossings.length >= 2, "the reference crosses the limit twice");
@@ -206,9 +206,9 @@ test("a condition set mid-run that already holds or names a reached tick is reje
 	assert.throws(() => simulation.setStop("tick", 5), isRangeError(/stopAt 5 is not after the current tick 7/));
 	assert.throws(() => simulation.setStop("tick", 7), isRangeError(/current tick 7/));
 	simulation.step(11);
-	assert.equal(simulation.snapshot().summary.count, 109);
-	assert.throws(() => simulation.setStop("count-above", 100), isRangeError(/The count 109 is already above 100/));
-	assert.throws(() => simulation.setStop("count-below", 110), isRangeError(/The count 109 is already below 110/));
+	assert.equal(simulation.snapshot().summary.count, 107);
+	assert.throws(() => simulation.setStop("count-above", 100), isRangeError(/The count 107 is already above 100/));
+	assert.throws(() => simulation.setStop("count-below", 108), isRangeError(/The count 107 is already below 108/));
 	assert.throws(() => simulation.setStop("bogus"), isRangeError(/stop must be one of/));
 	assert.throws(() => simulation.setStop("count-below", 0), isRangeError(/stopAt must be an integer of 1 or more when stop is count-below/));
 	const extinct = configured(EXTINCT);
@@ -305,7 +305,7 @@ test("a count condition set mid-run serialises, and its URL loads and runs", () 
 	const harness = createHarness();
 	harness.controller.handle({ type: "configure", params: PARAMS });
 	harness.controller.handle({ type: "step", ticks: 18 });
-	assert.equal(harness.last("snapshot").summary.count, 109);
+	assert.equal(harness.last("snapshot").summary.count, 107);
 	harness.controller.handle({ type: "stopWhen", stop: "count-below", stopAt: 70, requestId: 1 });
 	assert.equal(harness.last("error"), undefined);
 	const { params } = harness.last("snapshot");

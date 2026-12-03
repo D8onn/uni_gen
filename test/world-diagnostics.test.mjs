@@ -49,6 +49,7 @@ test("the world summary counts biomes, edges, and rivers of a hand-built world e
 		poleToPoleTarget: 2,
 		riverThreshold: 2,
 		lakes: [],
+		filledCellIds: [],
 		humidityPasses: 3,
 		humidityConverged: true,
 		cells: [
@@ -74,7 +75,7 @@ test("the world summary counts biomes, edges, and rivers of a hand-built world e
 	assert.deepEqual(summary.fields.distanceToWater, { min: 0.1, mean: (0.1 + 0.2 + 0.3) / 3, max: 0.3 });
 	assert.deepEqual(summary.transitions, { edges: 3, biomeBoundaryShare: 1, implausibleEdges: 1 });
 	assert.deepEqual(summary.drainage, { riverThreshold: 2, uphillRiverCells: 0, riverLandShare: 2 / 3, longestRiver: 2, basins: 1 });
-	assert.deepEqual(summary.lakes, { count: 0, cells: 0, share: 0, sizes: [] });
+	assert.deepEqual(summary.lakes, { count: 0, filledCells: 0, cells: 0, share: 0, sizes: [] });
 	assert.equal(summary.trees, 1);
 	assert.deepEqual(summary.humidity, { passes: 3, converged: true });
 });

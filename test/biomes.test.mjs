@@ -111,12 +111,13 @@ test("generated worlds classify every cell from its environment with only plausi
 		const globe = createGlobeMap({ poleToPoleCells: 80, seed });
 		// The ocean and the landlocked below-sea water (now Lake) make a coast; a filled depression above sea level does not.
 		const isCoastal = (cell) => cell.neighbors.some((id) => globe.cells[id].elevation < SEA_LEVEL * MAX_ELEVATION);
+		// A filled depression is raised only after the climate and biomes, so its cells' biome came from the sampled elevation.
+		const filled = new Set(globe.filledCellIds);
 		let refined = 0;
-
 		assert.deepEqual(globe.biomes, BIOMES);
 		for (const cell of globe.cells) {
 			const primary = classifyBiome({ ...cell, coastal: isCoastal(cell) }, MAX_ELEVATION);
-			if (cell.biome !== primary && cell.biome !== "Lake") {
+			if (cell.biome !== primary && cell.biome !== "Lake" && !filled.has(cell.id)) {
 				refined++;
 				assert.equal(cell.biome, ECOTONE_BIOME, `cell ${cell.id}`);
 				assert.ok(CLIMATE_BIOMES.includes(primary), `cell ${cell.id}`);
