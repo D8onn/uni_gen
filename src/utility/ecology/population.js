@@ -443,6 +443,100 @@ export function getGroupDivergence(population, groupOfCell) {
 	return { occupied: groups.size, divergence };
 }
 
+/**
+ * Everything a snapshot reports about the organisms, from two passes over them instead of one pass for each of `getPopulationSummary`, `getCellCounts`,
+ * `getCellTraitMeans`, and `getGroupDivergence`: `{ summary, occupied, divergence, counts, traitMeans }`, each exactly what that function returns
+ * (every sum runs in organism order and groups are taken in first-seen order, so even the last bit of each float is the same).
+ * Those functions are the reference it is tested against; keep them in step. `groupOfCell` maps each cell id to its group id.
+ */
+export function scanPopulation(population, groupOfCell) {
+	const { organisms } = population;
+	const total = organisms.length;
+	const cellCount = population.habitable.length;
+	const traitCount = TRAITS.length;
+	const counts = new Uint32Array(cellCount);
+	const cellSums = TRAITS.map(() => new Float64Array(cellCount));
+	const traitTotals = TRAITS.map(() => 0);
+	// A group's slot is its position in first-seen order; a cell looks its group up once, not once per organism.
+	const slotOfCell = new Int32Array(cellCount).fill(-1);
+	const slotOfGroup = new Map();
+	const slotCounts = new Uint32Array(cellCount);
+	const slotSums = TRAITS.map(() => new Float64Array(cellCount));
+	const slotSquares = TRAITS.map(() => new Float64Array(cellCount));
+	let totalBiomass = 0;
+	for (let index = 0; index < total; index++) {
+		const { cellId, biomass, traits } = organisms[index];
+		let slot = slotOfCell[cellId];
+		if (slot < 0) {
+			const group = groupOfCell[cellId];
+			if (!Number.isInteger(group)) throw new RangeError(`Cell ${cellId} has no group.`);
+			if (!slotOfGroup.has(group)) slotOfGroup.set(group, slotOfGroup.size);
+			slot = slotOfGroup.get(group);
+			slotOfCell[cellId] = slot;
+		}
+		totalBiomass += biomass;
+		counts[cellId] += 1;
+		slotCounts[slot] += 1;
+		for (let trait = 0; trait < traitCount; trait++) {
+			const value = traits[TRAITS[trait]];
+			traitTotals[trait] += value;
+			cellSums[trait][cellId] += value;
+			slotSums[trait][slot] += value;
+			slotSquares[trait][slot] += value ** 2;
+		}
+	}
+	let occupiedCells = 0;
+	for (let cellId = 0; cellId < cellCount; cellId++) if (counts[cellId] > 0) occupiedCells += 1;
+
+	const traitMeans = {};
+	for (let trait = 0; trait < traitCount; trait++) {
+		const means = new Float32Array(cellCount);
+		for (let cellId = 0; cellId < cellCount; cellId++) means[cellId] = counts[cellId] > 0 ? cellSums[trait][cellId] / counts[cellId] : Number.NaN;
+		traitMeans[TRAITS[trait]] = means;
+	}
+	const summary = {
+		tick: population.tick,
+		count: total,
+		totalBiomass,
+		occupiedCells,
+		lastTick: copyTally(population.lastTick),
+		totals: copyTally(population.totals),
+		traits: null,
+		dispersals: { ...population.dispersals },
+	};
+	if (total === 0) return { summary, occupied: 0, divergence: null, counts, traitMeans };
+
+	const means = traitTotals.map((sum) => sum / total);
+	const squaredDeviations = TRAITS.map(() => 0);
+	for (let index = 0; index < total; index++) {
+		const { traits } = organisms[index];
+		for (let trait = 0; trait < traitCount; trait++) squaredDeviations[trait] += (traits[TRAITS[trait]] - means[trait]) ** 2;
+	}
+	summary.traits = Object.fromEntries(TRAITS.map((name, trait) => [name, { mean: means[trait], sd: Math.sqrt(squaredDeviations[trait] / total) }]));
+	const slots = slotOfGroup.size;
+	const divergence = Object.fromEntries(
+		TRAITS.map((name, trait) => {
+			let overall = 0;
+			for (let slot = 0; slot < slots; slot++) overall += slotSums[trait][slot];
+			overall /= total;
+			let within = 0;
+			let between = 0;
+			for (let slot = 0; slot < slots; slot++) {
+				const count = slotCounts[slot];
+				const mean = slotSums[trait][slot] / count;
+				within += (count * Math.max(0, slotSquares[trait][slot] / count - mean ** 2)) / total;
+				between += (count * (mean - overall) ** 2) / total;
+			}
+			return [name, { within, between, betweenShare: within + between > NEGLIGIBLE_VARIANCE ? between / (within + between) : null }];
+		})
+	);
+	return { summary, occupied: slots, divergence, counts, traitMeans };
+}
+
+function copyTally({ births, deaths }) {
+	return { births, deaths: { ...deaths } };
+}
+
 export function getCellOrganisms(population, cellId) {
 	if (!Number.isInteger(cellId) || cellId < 0) throw new RangeError(`Unknown cell id: ${cellId}.`);
 	return population.organisms

@@ -28,28 +28,34 @@ export function getMarkerUnit(total, previousUnit = SMALL_UNIT) {
 // The member cell nearest the group's organism-weighted centre, or the heaviest member if the centre cancels out.
 function chooseCell(centers, ids, weights) {
 	const centre = [0, 0, 0];
-	ids.forEach((id, index) => {
-		for (let axis = 0; axis < 3; axis++) centre[axis] += centers[id][axis] * weights[index];
-	});
+	for (let index = 0; index < ids.length; index++) {
+		for (let axis = 0; axis < 3; axis++) centre[axis] += centers[ids[index]][axis] * weights[index];
+	}
 	const canceled = Math.hypot(...centre) < 1e-9;
 	let best = null;
 	let bestScore = -Infinity;
-	ids.forEach((id, index) => {
-		const cell = centers[id];
+	for (let index = 0; index < ids.length; index++) {
+		const cell = centers[ids[index]];
 		const score = canceled ? weights[index] : cell[0] * centre[0] + cell[1] * centre[1] + cell[2] * centre[2];
-		if (score > bestScore) [best, bestScore] = [id, score];
-	});
+		if (score > bestScore) [best, bestScore] = [ids[index], score];
+	}
 	return best;
 }
 
 const geometryByWorld = new WeakMap();
 
-// Each cell's centre, and the centres' x, y, and z coordinates as arrays, kept per world.
+// Each cell's centre, and for the x, y, and z axes in turn the cells in order along the axis (ties by id) and each cell's place in that order, kept per world.
 function getGeometry(world) {
 	if (!geometryByWorld.has(world)) {
 		const centers = world.cells.map((cell) => cell.center);
-		const coordinates = [0, 1, 2].map((axis) => Float64Array.from(centers, (center) => center[axis]));
-		geometryByWorld.set(world, { centers, coordinates });
+		const axes = [0, 1, 2].map((axis) => {
+			const coordinate = Float64Array.from(centers, (center) => center[axis]);
+			const cellAt = Int32Array.from(centers, (_, id) => id).sort((a, b) => coordinate[a] - coordinate[b] || a - b);
+			const rankOf = new Int32Array(centers.length);
+			cellAt.forEach((id, rank) => (rankOf[id] = rank));
+			return { cellAt, rankOf };
+		});
+		geometryByWorld.set(world, { centers, axes });
 	}
 	return geometryByWorld.get(world);
 }
@@ -70,40 +76,45 @@ export function placeMarkers(world, count, unit) {
 	if (total === 0) return [];
 	const groups = Math.min(MAX_MARKERS, Math.max(1, Math.round(total / unit)));
 	const groupEnd = (group) => Math.round((total * (group + 1)) / groups);
-	const { centers, coordinates } = getGeometry(world);
+	const { centers, axes } = getGeometry(world);
+	const weightAtRank = new Int32Array(centers.length); // scratch: a split's weights laid out in axis order
 	const markers = [];
 
 	// `ids` and `weights` list the cells and organisms of groups `first` up to (not including) `last`.
 	function split(ids, weights, first, last, depth) {
 		const before = first === 0 ? 0 : groupEnd(first - 1);
 		if (last - first === 1) {
-			markers.push({
-				cellId: chooseCell(centers, ids, weights),
-				organisms: weights.reduce((total, weight) => total + weight, 0),
-				cells: [...ids].sort((a, b) => a - b),
-			});
+			let organisms = 0;
+			for (const weight of weights) organisms += weight;
+			markers.push({ cellId: chooseCell(centers, ids, weights), organisms, cells: Array.from(ids.slice().sort()) });
 			return;
 		}
 		const middle = first + Math.floor((last - first) / 2);
-		const coordinate = coordinates[depth % 3];
-		const order = ids.map((_, index) => index).sort((a, b) => coordinate[ids[a]] - coordinate[ids[b]] || ids[a] - ids[b]);
+		const { cellAt, rankOf } = axes[depth % 3];
+		const ranks = new Int32Array(ids.length);
+		for (let index = 0; index < ids.length; index++) {
+			ranks[index] = rankOf[ids[index]];
+			weightAtRank[ranks[index]] = weights[index];
+		}
+		ranks.sort();
 		let toLeft = groupEnd(middle - 1) - before;
-		const left = { ids: [], weights: [] };
-		const right = { ids: [], weights: [] };
-		for (const index of order) {
-			const taken = Math.min(weights[index], toLeft);
+		const left = { ids: new Int32Array(ids.length), weights: new Int32Array(ids.length), length: 0 };
+		const right = { ids: new Int32Array(ids.length), weights: new Int32Array(ids.length), length: 0 };
+		for (const rank of ranks) {
+			const weight = weightAtRank[rank];
+			const taken = Math.min(weight, toLeft);
 			if (taken > 0) {
-				left.ids.push(ids[index]);
-				left.weights.push(taken);
+				left.ids[left.length] = cellAt[rank];
+				left.weights[left.length++] = taken;
 			}
-			if (taken < weights[index]) {
-				right.ids.push(ids[index]);
-				right.weights.push(weights[index] - taken);
+			if (taken < weight) {
+				right.ids[right.length] = cellAt[rank];
+				right.weights[right.length++] = weight - taken;
 			}
 			toLeft -= taken;
 		}
-		split(left.ids, left.weights, first, middle, depth + 1);
-		split(right.ids, right.weights, middle, last, depth + 1);
+		split(left.ids.subarray(0, left.length), left.weights.subarray(0, left.length), first, middle, depth + 1);
+		split(right.ids.subarray(0, right.length), right.weights.subarray(0, right.length), middle, last, depth + 1);
 	}
 
 	const ids = [];
@@ -114,6 +125,6 @@ export function placeMarkers(world, count, unit) {
 			weights.push(organisms);
 		}
 	});
-	split(ids, weights, 0, groups, 0);
+	split(Int32Array.from(ids), Int32Array.from(weights), 0, groups, 0);
 	return markers;
 }

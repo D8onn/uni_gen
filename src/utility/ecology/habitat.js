@@ -148,7 +148,11 @@ function stepResource(habitat, resource) {
 export function getResourceFill(habitat, resource) {
 	checkResource(resource);
 	const { capacity, resources } = habitat;
-	return Float32Array.from(resources[resource], (stock, id) => (capacity[resource][id] > 0 ? stock / capacity[resource][id] : 0));
+	const stocks = resources[resource];
+	const limits = capacity[resource];
+	const fill = new Float32Array(stocks.length);
+	for (let id = 0; id < stocks.length; id++) fill[id] = limits[id] > 0 ? stocks[id] / limits[id] : 0;
+	return fill;
 }
 
 // Moves the clock on one tick; light and temperature change only when a new day starts.
