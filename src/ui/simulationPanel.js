@@ -1,9 +1,11 @@
 // Control panel for the browser simulation: settings that mirror the URL, playback buttons, and live statistics.
 import { DIVERGENCE_HELP, groupLines } from "./groupLines.js";
 import { createApplyTracker } from "./applyTracker.js";
+import { isSmallScreen, makeCollapsible } from "./collapsible.js";
 import { download } from "./download.js";
 import { createHistoryCharts } from "./historyCharts.js";
 import { createDisclosure, createHelpDisclosure } from "./helpDisclosure.js";
+import { installShortcuts, MAX_VIEW_KEYS } from "./shortcuts.js";
 import { createStartAreaControl } from "./startAreaControl.js";
 import { LIMIT_KINDS } from "../utility/ecology/habitat.js";
 import { getViewLegend } from "../utility/planet/cellViews.js";
@@ -25,10 +27,19 @@ const PANEL_STYLE = `
 	font: 12px/1.4 monospace; color: #dfeaf2; background: rgba(7, 17, 26, 0.85);
 	border: 1px solid #2c4258; border-radius: 6px;
 `;
+const TOGGLE_STYLE = "display: flex; align-items: center; gap: 6px; width: 100%; margin: 0 0 8px; padding: 4px 0; font: inherit; font-weight: bold; color: inherit; background: none; border: 0; cursor: pointer; text-align: left;";
 const FIELD_STYLE = "display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;";
 const INPUT_STYLE = "width: 110px; box-sizing: border-box; font: inherit;";
 const BUTTON_STYLE = "flex: 1; font: inherit; cursor: pointer;";
 const STOP_LABELS = { none: "none", tick: "at tick", extinct: "extinct", "count-above": "count above", "count-below": "count below" };
+const SHORTCUTS_HELP = (views) =>
+	[
+		"Space: Play or Pause",
+		".: Step one tick",
+		"R: Reset",
+		...views.slice(0, MAX_VIEW_KEYS).map(({ label }, index) => `${index + 1}: ${label} view`),
+		"Escape: clear the selected cell",
+	].join("; ") + ". The keys do nothing while a field has focus or Ctrl, Alt or Meta is held, and Space on a focused button presses that button.";
 const STOPPED_TEXT = { tick: "target tick reached", extinct: "population extinct", count: "count passed its limit" };
 
 function element(tag, { style, text, ...properties } = {}, children = []) {
@@ -48,6 +59,7 @@ function sum(values) {
  * is a view controller (`list` of views; `select(id)` applies one and returns its legend; `setShowEmptyLand` sets the region view's option; the organism markers
  * can be shown or hidden, and their size is reported through `onMarkers`).
  * `planet` is the globe, where the start area is drawn (see `createStartAreaControl`); the drawn area is a draft until Apply, which writes it to the URL as `start`, and Reset or a rejected Apply put the applied area back.
+ * Space, `.`, R and the number keys 1 to 9 play or pause, step, reset and switch views (see `shortcutFor`), and the panel collapses to its header (it starts collapsed on a small screen, see `makeCollapsible`).
  * **Copy link** copies the page's address, which Apply writes. **Save run** downloads the run's state as a file (see `runFile.js`), and **Load run** restores one: the run continues from the file's tick, paused,
  * and the panel and URL take the file's settings as an Apply does. A file the worker rejects (another version, seed, or world, or malformed) shows its error and changes nothing.
  * Apply restarts the simulation with the entered settings, which count as applied once the worker reports running them; changing the seed reloads the page
@@ -108,9 +120,9 @@ export function createSimulationPanel({ client, params, planet, views }) {
 		},
 	});
 
-	const playButton = element("button", { type: "button", text: "Play", style: BUTTON_STYLE });
-	const stepButton = element("button", { type: "button", text: "Step", style: BUTTON_STYLE });
-	const resetButton = element("button", { type: "button", text: "Reset", style: BUTTON_STYLE });
+	const playButton = element("button", { type: "button", text: "Play", title: "Space", style: BUTTON_STYLE });
+	const stepButton = element("button", { type: "button", text: "Step", title: ".", style: BUTTON_STYLE });
+	const resetButton = element("button", { type: "button", text: "Reset", title: "R", style: BUTTON_STYLE });
 	const applyButton = element("button", { type: "submit", text: "Apply", style: BUTTON_STYLE });
 	const fileButton = (text) => element("button", { type: "button", text, style: "flex: 1 1 auto; font: inherit; cursor: pointer; white-space: nowrap;" }); // the row wraps to a second line instead of breaking a label
 	const copyButton = fileButton("Copy link");
@@ -157,10 +169,11 @@ export function createSimulationPanel({ client, params, planet, views }) {
 		viewHelp.setText(view.help);
 		emptyLandRow.style.display = view.emptyLandOption ? "flex" : "none";
 	}
-	viewSelect.addEventListener("change", () => {
+	function showView() {
 		showLegend(views.select(viewSelect.value));
 		showViewHelp(viewSelect.value);
-	});
+	}
+	viewSelect.addEventListener("change", showView);
 
 	const markerToggle = element("input", { type: "checkbox", checked: true });
 	const markerNote = element("span", { style: "opacity: 0.8;" });
@@ -185,9 +198,12 @@ export function createSimulationPanel({ client, params, planet, views }) {
 		stats,
 		historyCharts.node,
 		createHelpDisclosure({ summary: "Divergence T/M", text: DIVERGENCE_HELP }).node,
+		createHelpDisclosure({ summary: "Keyboard shortcuts", text: SHORTCUTS_HELP(views.list) }).node,
 	]);
-	const panel = element("section", { style: PANEL_STYLE }, [
-		element("strong", { text: "Simulation", style: "display: block; margin-bottom: 8px;" }),
+	const glyph = element("span");
+	glyph.setAttribute("aria-hidden", "true");
+	const toggle = element("button", { type: "button", style: TOGGLE_STYLE }, [glyph, element("strong", { text: "Simulation" })]);
+	const body = element("div", {}, [
 		element("label", { style: FIELD_STYLE }, [element("span", { text: "View" }), viewSelect]),
 		legend,
 		viewHelp.node,
@@ -195,6 +211,9 @@ export function createSimulationPanel({ client, params, planet, views }) {
 		element("label", { style: FIELD_STYLE }, [element("span", { text: "Organisms" }), element("span", {}, [markerNote, " ", markerToggle])]),
 		form,
 	]);
+	const panel = element("section", { style: PANEL_STYLE }, [toggle, body]);
+	panel.dataset.panel = "simulation";
+	makeCollapsible({ toggle, glyph, body, collapsed: isSmallScreen() });
 	document.body.appendChild(panel);
 
 	function showAdvanced(values) {
@@ -356,6 +375,18 @@ export function createSimulationPanel({ client, params, planet, views }) {
 
 	showLegend(getViewLegend(viewSelect.value));
 	showViewHelp(viewSelect.value);
+	installShortcuts({
+		viewCount: views.list.length,
+		actions: {
+			toggle: () => playButton.click(),
+			step: () => stepButton.click(),
+			reset: () => resetButton.click(),
+			view(index) {
+				viewSelect.value = views.list[index].id;
+				showView();
+			},
+		},
+	});
 	showParams(tracker.applied(), { drawStart: false }); // the URL's area is drawn once the worker has accepted it (it may name water)
 	let startDrawn = false;
 	client.subscribe((event) => {
