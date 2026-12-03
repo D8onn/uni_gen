@@ -7,6 +7,8 @@ const FILL_EPSILON = 1e-9;
 // world has about 13 upstream cells at a river's source and 4-5% of its land cells in rivers.
 const RIVER_LAND_SHARE = 0.002;
 const MIN_RIVER_ACCUMULATION = 3;
+// A depression of land (no below-sea cell) stays a lake only with at least this many cells; a smaller one is filled in.
+export const MIN_LAKE_CELLS = 3;
 
 // The ocean is the largest connected body of "Water" cells (ties go to the body with the lowest cell id).
 // Every other "Water" cell is landlocked. Returns a Uint8Array flag per cell id.
@@ -45,12 +47,18 @@ function findOcean(cells) {
 // with higher ground. Ties break by cell id, so the result depends only on the cells. If a world
 // has no water, its single lowest cell is the outlet.
 //
+// A body of water that has a below-sea cell is always a lake. A depression of land alone becomes a
+// lake only with at least `minLakeCells` cells; a smaller one is filled in instead: its cells are
+// raised to its level (the returned `elevation`; the cells' own elevation is not changed here), so
+// they are land that drains over the rim and no land cell drains uphill.
+//
 // Returns `flowTo`, `flowAccumulation` (upstream land cells including the cell itself; lake cells
 // carry what flows through them and have none of their own), `drainageBasin` (named by the land cell
 // that drains into the ocean), `hasRiver` (land cells only), `riverThreshold`, `ocean` (flags),
+// `elevation` (the cells' elevation with the small depressions filled in) and `filledCells` (their ids, ascending),
 // `lakeOfCell` (lake id or null), and `lakes`: `{ id, level, cells, outlet }` with ascending cell ids,
 // numbered by lowest cell id.
-export function calculateHydrology(cells) {
+export function calculateHydrology(cells, { minLakeCells = MIN_LAKE_CELLS } = {}) {
 	const ocean = findOcean(cells);
 	const flowTo = new Array(cells.length).fill(null);
 	const filled = new Float64Array(cells.length);
@@ -90,19 +98,29 @@ export function calculateHydrology(cells) {
 	// A lake cell lies below the level its water spills at; touching lake cells of one level are one lake.
 	const isLake = (id) => !isOutlet[id] && level[id] > cells[id].elevation;
 	const lakeOfCell = new Array(cells.length).fill(null);
+	const elevation = Float64Array.from(cells, (cell) => cell.elevation);
 	const lakes = [];
+	const filledCells = [];
+	const seen = new Uint8Array(cells.length);
 	for (const start of cells) {
-		if (!isLake(start.id) || lakeOfCell[start.id] !== null) continue;
-		const lake = { id: lakes.length, level: level[start.id], cells: [start.id], outlet: null };
-		lakeOfCell[start.id] = lake.id;
-		for (let index = 0; index < lake.cells.length; index++) {
-			for (const neighborId of cells[lake.cells[index]].neighbors) {
-				if (lakeOfCell[neighborId] !== null || !isLake(neighborId) || level[neighborId] !== lake.level) continue;
-				lakeOfCell[neighborId] = lake.id;
-				lake.cells.push(neighborId);
+		if (!isLake(start.id) || seen[start.id]) continue;
+		const body = [start.id];
+		seen[start.id] = 1;
+		for (let index = 0; index < body.length; index++) {
+			for (const neighborId of cells[body[index]].neighbors) {
+				if (seen[neighborId] || !isLake(neighborId) || level[neighborId] !== level[start.id]) continue;
+				seen[neighborId] = 1;
+				body.push(neighborId);
 			}
 		}
-		lake.cells.sort((a, b) => a - b);
+		body.sort((a, b) => a - b);
+		if (body.length < minLakeCells && body.every((id) => cells[id].biome !== "Water")) {
+			for (const id of body) elevation[id] = level[id];
+			filledCells.push(...body);
+			continue;
+		}
+		const lake = { id: lakes.length, level: level[start.id], cells: body, outlet: null };
+		for (const id of body) lakeOfCell[id] = lake.id;
 		for (const id of lake.cells) {
 			const target = flowTo[id];
 			if (lakeOfCell[target] === lake.id) continue;
@@ -152,6 +170,8 @@ export function calculateHydrology(cells) {
 		drainageBasin,
 		hasRiver,
 		riverThreshold,
+		elevation,
+		filledCells: filledCells.sort((a, b) => a - b),
 		ocean,
 		lakeOfCell,
 		lakes,

@@ -205,10 +205,9 @@ export function createGlobeMap({
 		};
 	});
 
-	for (const cell of cells) cell.slope = calculateSlope(cell, cells, radius);
-
 	// Drainage depends only on elevation and the below-sea cells. The climate below still sees only
-	// those cells as water, so the lakes leave the land's climate as it was.
+	// those cells as water and the elevation it reads is the sampled one, so neither the lakes nor the
+	// filling of small depressions change the land's climate.
 	const hydrology = calculateHydrology(cells);
 	const lakes = hydrology.lakes.map(({ id, level, cells: cellIds, outlet }) => ({ id, level, cellIds, outlet }));
 	for (const cell of cells) {
@@ -261,6 +260,11 @@ export function createGlobeMap({
 		});
 	}
 
+	// Small depressions are filled in only now, after the climate and biomes, so those are as sampled.
+	for (const cell of cells) cell.elevation = hydrology.elevation[cell.id];
+	const filledCellIds = hydrology.filledCells;
+	for (const cell of cells) cell.slope = calculateSlope(cell, cells, radius);
+
 	for (const cell of cells) {
 		// A lake is drawn at its surface level, never lower than the lowest land.
 		cell.surfaceElevation =
@@ -302,6 +306,7 @@ export function createGlobeMap({
 		detail,
 		cells,
 		lakes,
+		filledCellIds,
 		faces,
 		edges,
 		biomes: BIOMES,

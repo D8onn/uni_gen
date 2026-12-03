@@ -78,6 +78,7 @@ export function summarizeWorld(globe) {
 		},
 		lakes: {
 			count: globe.lakes.length,
+			filledCells: globe.filledCellIds.length,
 			cells: lakeCells,
 			share: lakeCells / cells.length,
 			sizes: globe.lakes.map((lake) => lake.cellIds.length).sort((a, b) => b - a),
