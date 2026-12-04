@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createStartDraft } from "../src/ui/startAreaDraft.js";
-import { createPopulation } from "../src/utility/ecology/population.js";
+import { createCommunity, createPopulation } from "../src/utility/ecology/population.js";
 import { isWaterBiome, SEA_LEVEL } from "../src/utility/planet/biomes.js";
 import { MIN_LAKE_CELLS, MIN_SEA_CELLS } from "../src/utility/planet/hydrology.js";
 import { createGlobeMap } from "../src/utility/planet/createGlobeMap.js";
@@ -203,4 +203,15 @@ test("a depression of land alone is a lake only from the minimum size up; smalle
 		const { lakes } = summarizeWorld(globe);
 		assert.equal(lakes.filledCells, globe.filledCellIds.length);
 	}
+});
+
+test("consumers treat lakes as water too: not founded on one and not placed on one, and the habitable array is shared", () => {
+	const globe = world(40, 12345);
+	const lake = globe.cells.find((cell) => cell.biome === "Lake");
+	assert.throws(() => createCommunity(globe, { members: [{ initialCount: 50 }, { kind: "consumer", initialCount: 1, placement: [lake.id] }] }), /Start cell \d+ is water/);
+	const community = createCommunity(globe, { seed: 3, members: [{ initialCount: 300 }, { kind: "consumer", initialCount: 100 }] });
+	const [, consumers] = community.populations;
+	assert.equal(consumers.organisms.length, 100);
+	for (const { cellId } of consumers.organisms) assert.notEqual(globe.cells[cellId].biome, "Lake");
+	assert.equal(consumers.habitable, community.habitable, "the habitable array is shared");
 });

@@ -10,11 +10,13 @@ const TEXT_COLOR = "#dfeaf2";
 const GRID_COLOR = "rgba(223, 234, 242, 0.15)";
 const TEMPERATURE_COLOR = "#ff8a6b";
 const MOISTURE_COLOR = "#6bb6ff";
+const CONSUMER_COLOR = "#ffd166";
 export const CSV_FILENAME = "uni-gen-run-history.csv";
 
-// Each chart plots history columns against the tick; divergence is a share, so its axis starts at 0.
+// Each chart plots history columns against the tick; divergence is a share, so its axis starts at 0. A `hideUntilUsed` chart is shown once one of its values is above 0 (a run without consumers has no use for the consumer chart).
 const CHARTS = [
-	{ title: "Organisms", series: [{ column: "count", label: "count", color: TEXT_COLOR }] },
+	{ title: "Producers", series: [{ column: "count", label: "count", color: TEXT_COLOR }] },
+	{ title: "Consumers", hideUntilUsed: true, series: [{ column: "consumers", label: "count", color: CONSUMER_COLOR }] },
 	{
 		title: "Mean traits",
 		series: [
@@ -40,7 +42,7 @@ function element(tag, { style, text, ...properties } = {}, children = []) {
 	return node;
 }
 
-function createChart({ title, series, floor = false }) {
+function createChart({ title, series, floor = false, hideUntilUsed = false }) {
 	const axis = { stroke: TEXT_COLOR, grid: { stroke: GRID_COLOR, width: 1 }, ticks: { stroke: GRID_COLOR, width: 1 }, font: "10px monospace" };
 	const holder = element("div");
 	const plot = new uPlot(
@@ -61,7 +63,7 @@ function createChart({ title, series, floor = false }) {
 		element("span", { text: title }),
 		...(series.length > 1 ? series.map(({ label, color }) => element("span", { text: label, style: `color: ${color};` })) : []),
 	]);
-	return { node: element("div", { style: "margin-bottom: 4px;" }, [key, holder]), plot, series };
+	return { node: element("div", { style: `margin-bottom: 4px;${hideUntilUsed ? " display: none;" : ""}` }, [key, holder]), plot, series, hideUntilUsed };
 }
 
 /**
@@ -82,7 +84,10 @@ export function createHistoryCharts() {
 			const before = historyLength(history);
 			applyIncrement(history, increment);
 			if (increment.start === before && increment.columns.tick.length === 0) return;
-			for (const { plot, series } of charts) plot.setData([history.tick, ...series.map(({ column }) => history[column])]);
+			for (const { node, plot, series, hideUntilUsed } of charts) {
+				plot.setData([history.tick, ...series.map(({ column }) => history[column])]);
+				if (hideUntilUsed) node.style.display = series.some(({ column }) => history[column].some((value) => value > 0)) ? "" : "none";
+			}
 		},
 	};
 }

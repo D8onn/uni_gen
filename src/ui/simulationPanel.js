@@ -67,7 +67,7 @@ function sum(values) {
  */
 export function createSimulationPanel({ client, params, planet, views }) {
 	const tracker = createApplyTracker(params);
-	// The page loads with this URL, so it is not rewritten until it changes; an old link that says `species` is written again at the next Apply, under the new name.
+	// The page loads with this URL, so it is not rewritten until it changes; an old link that says `species` is written again at the first snapshot, under the new name.
 	let lastUrlQuery = new URLSearchParams(window.location.search).has("species") ? null : readableQuery(toSearchParams(params));
 	let shownPreset = params.producerPreset; // the producer preset whose defaults the advanced fields were last filled from
 	let running = false;
@@ -77,11 +77,12 @@ export function createSimulationPanel({ client, params, planet, views }) {
 	const inputs = {
 		seed: element("input", { type: "number", min: 0, max: 0xffffffff, step: 1, style: INPUT_STYLE }),
 		founders: element("input", { type: "number", min: 0, max: MAX_FOUNDERS, step: 1, style: INPUT_STYLE }),
+		consumers: element("input", { type: "number", min: 0, max: MAX_FOUNDERS, step: 1, style: INPUT_STYLE }),
 		producerPreset: element("select", { style: INPUT_STYLE }, PRODUCER_PRESET_NAMES.map((name) => element("option", { value: name, text: name }))),
 		dispersal: element("input", { type: "number", min: 0, max: 1, step: "any", style: INPUT_STYLE }),
 		speed: element("input", { type: "number", min: 1, max: MAX_SPEED, step: 1, style: INPUT_STYLE }),
 	};
-	const labels = { seed: "Seed", founders: "Founders", producerPreset: "Producer preset", dispersal: "Dispersal", speed: "Ticks/sec" };
+	const labels = { seed: "Seed", founders: "Founders", consumers: "Consumers", producerPreset: "Producer preset", dispersal: "Dispersal", speed: "Ticks/sec" };
 	const fields = Object.entries(inputs).map(([name, input]) =>
 		element("label", { style: FIELD_STYLE }, [element("span", { text: labels[name] }), input])
 	);
@@ -98,7 +99,7 @@ export function createSimulationPanel({ client, params, planet, views }) {
 			element("label", { style: FIELD_STYLE }, [element("span", { text: label }), advancedInputs[name]])
 		),
 	];
-	const advanced = createDisclosure({ summary: "Advanced", children: [...advancedGroup("species", "Species"), ...advancedGroup("habitat", "Habitat"), ...advancedGroup("season", "Season")] });
+	const advanced = createDisclosure({ summary: "Advanced", children: [...advancedGroup("species", "Species"), ...advancedGroup("consumer", "Consumers"), ...advancedGroup("habitat", "Habitat"), ...advancedGroup("season", "Season")] });
 
 	const stopSelect = element(
 		"select",
@@ -232,7 +233,7 @@ export function createSimulationPanel({ client, params, planet, views }) {
 	}
 
 	function showParams(values, { drawStart = true } = {}) {
-		for (const [name, input] of Object.entries(inputs)) input.value = values[name];
+		for (const [name, input] of Object.entries(inputs)) input.value = values[name] ?? (name === "consumers" ? 0 : undefined); // `consumers` is left out of params when 0
 		showAdvanced(effectiveSettings(values));
 		showStop(values);
 		if (drawStart) startArea.show(values.start);
@@ -357,7 +358,7 @@ export function createSimulationPanel({ client, params, planet, views }) {
 		})
 	);
 
-	function render({ running: isRunning, ticksPerSecond, stopped, extinctTick, summary, groups }) {
+	function render({ running: isRunning, ticksPerSecond, stopped, extinctTick, summary, species, params: shown, groups }) {
 		running = isRunning;
 		playButton.textContent = running ? "Pause" : "Play";
 		const { lastTick, totals } = summary;
@@ -365,7 +366,8 @@ export function createSimulationPanel({ client, params, planet, views }) {
 			...(extinctTick !== null ? [`Extinct at tick ${extinctTick}`] : []),
 			`Tick        ${summary.tick}${running ? ` (${ticksPerSecond.toFixed(1)}/s)` : ""}`,
 			...(stopped !== null && !running ? [`Stopped at tick ${stopped.tick} (${STOPPED_TEXT[stopped.reason]})`] : []),
-			`Organisms   ${summary.count}`,
+			`Producers   ${summary.count}`,
+			...(shown.consumers > 0 || species[1].count > 0 ? [`Consumers   ${species[1].count}`] : []),
 			`Biomass     ${summary.totalBiomass.toFixed(1)}`,
 			`Cells       ${summary.occupiedCells}`,
 			`Births      ${lastTick.births} (total ${totals.births})`,

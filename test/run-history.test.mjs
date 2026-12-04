@@ -17,7 +17,7 @@ function createLoadedSimulation(params = PARAMS) {
 }
 
 // What the panel's stats report for the current tick: `getPopulationSummary` and `getGroupDivergence` through a snapshot.
-function reported({ summary, groups }) {
+function reported({ summary, species, groups }) {
 	const sum = (values) => Object.values(values).reduce((total, value) => total + value, 0);
 	return {
 		tick: summary.tick,
@@ -28,6 +28,7 @@ function reported({ summary, groups }) {
 		deaths: sum(summary.totals.deaths),
 		temperatureDivergence: groups.divergence?.temperatureOptimum.betweenShare ?? null,
 		moistureDivergence: groups.divergence?.moistureOptimum.betweenShare ?? null,
+		consumers: species[1].count,
 	};
 }
 function rowOf(columns, index) {
@@ -202,7 +203,7 @@ test("a page replaying or restarting an increment keeps exactly the worker's his
 });
 
 test("CSV has a header, one row per sample, and an empty value for a null", () => {
-	assert.equal(historyToCsv(createHistory()), "tick,count,temperatureOptimum,moistureOptimum,births,deaths,temperatureDivergence,moistureDivergence\n");
+	assert.equal(historyToCsv(createHistory()), "tick,count,temperatureOptimum,moistureOptimum,births,deaths,temperatureDivergence,moistureDivergence,consumers\n");
 	const history = createHistory();
 	applyIncrement(history, {
 		start: 0,
@@ -215,12 +216,27 @@ test("CSV has a header, one row per sample, and an empty value for a null", () =
 			deaths: [0, 72],
 			temperatureDivergence: [null, null],
 			moistureDivergence: [null, 0.125],
+			consumers: [20, 4],
 		},
 	});
 	assert.equal(
 		historyToCsv(history),
-		"tick,count,temperatureOptimum,moistureOptimum,births,deaths,temperatureDivergence,moistureDivergence\n0,60,0.5,0.5,0,0,,\n10,0,,,12,72,,0.125\n"
+		"tick,count,temperatureOptimum,moistureOptimum,births,deaths,temperatureDivergence,moistureDivergence,consumers\n0,60,0.5,0.5,0,0,,,20\n10,0,,,12,72,,0.125,4\n"
 	);
+});
+
+test("the consumer series is the consumers alive at each sample, and zero in a run without consumers", () => {
+	const none = createLoadedSimulation();
+	none.step(60);
+	assert.deepEqual(none.historySince(0).columns.consumers, [0, 0, 0, 0, 0, 0, 0]);
+	const simulation = createLoadedSimulation({ ...PARAMS, founders: 300, consumers: 40 });
+	const expected = [simulation.snapshot().species[1].count];
+	for (let tick = 1; tick <= 60; tick++) {
+		simulation.step(1);
+		if (tick % HISTORY_INTERVAL === 0) expected.push(simulation.snapshot().species[1].count);
+	}
+	assert.equal(expected[0], 40);
+	assert.deepEqual(simulation.historySince(0).columns.consumers, expected);
 });
 
 test("the CSV of a real run parses back to the same series", () => {
