@@ -70,7 +70,7 @@ try {
 	const reference = counts(PARAMS, 40);
 	console.log(JSON.stringify({ firstBelow57: reference.findIndex((count) => count < 57) + 1, firstAbove100: reference.findIndex((count) => count > 100) + 1, countAtTick19: reference[18], firstAbove55AfterTheDip: reference.findIndex((count, index) => count > 55 && reference.slice(0, index).some((earlier) => earlier < 56)) + 1 }));
 	const long = counts(PARAMS, 200);
-	console.log(`  upward crossings of 190 in 200 ticks (the spent-condition test needs at least two): ${JSON.stringify(long.map((count, index) => ({ tick: index + 1, count, before: index === 0 ? PARAMS.founders : long[index - 1] })).filter(({ count, before }) => count > 190 && before <= 190).map(({ tick }) => tick))}`);
+	console.log(`  upward crossings of 199 in 200 ticks (the spent-condition test needs at least two): ${JSON.stringify(long.map((count, index) => ({ tick: index + 1, count, before: index === 0 ? PARAMS.founders : long[index - 1] })).filter(({ count, before }) => count > 199 && before <= 199).map(({ tick }) => tick))}`);
 	for (let seed = 1; seed <= 60; seed++) {
 		const tick = counts({ ...PARAMS, seed, founders: 2 }, 200).findIndex((count) => count === 0) + 1;
 		if (tick > 100 && tick <= 149) console.log(`  extinct run candidate: seed ${seed}, founders 2, extinct at tick ${tick}`);

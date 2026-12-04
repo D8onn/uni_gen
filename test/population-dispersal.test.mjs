@@ -52,11 +52,11 @@ test("without dispersal, populations reproduce the WG-11 results exactly", () =>
 	assert.equal(DEFAULT_PRODUCER.dispersalChance, 0);
 	const world = createGlobeMap({ poleToPoleCells: 12, seed: 3 });
 	// Hashes from the WG-11 module (seed 9, 40 founders, 200 ticks) before dispersal existed, run on this world by `node scripts/pinned-run-values.mjs`.
-	// (On the world before the lakes of UNI-30 they were 1c96cbe8... and d9aa8d80....)
+	// (On the world before the river moisture of UNI-30 they were bafb7ef5... and 8547bd43...; before the lakes, 1c96cbe8... and d9aa8d80....)
 	const expected = [
-		[{}, "bafb7ef5c441145c0c47639a5bdc11dcd1a83f78d05531d4f1af2897fdcee5b7"],
-		[{ dispersalChance: 0 }, "bafb7ef5c441145c0c47639a5bdc11dcd1a83f78d05531d4f1af2897fdcee5b7"],
-		[EVOLVING_PRODUCER, "8547bd4365680594a469dd0c9341d1ae06326e2e7c1441df810d3a407536cafa"],
+		[{}, "6994ab1369b4e5753dd1a51dcf29c9c88e1a6ab96e143ecf2fffd5a29667ae31"],
+		[{ dispersalChance: 0 }, "6994ab1369b4e5753dd1a51dcf29c9c88e1a6ab96e143ecf2fffd5a29667ae31"],
+		[EVOLVING_PRODUCER, "6927284668c19c0daf326b268c1ac85bdb1b87be4db06b155feba42651214c3d"],
 	];
 	for (const [species, hash] of expected) {
 		const { habitat, population } = setup(world, { seed: 9, initialCount: 40, species });
