@@ -1,6 +1,6 @@
 import { BIOMES, isPlausibleTransition, isWaterBiome } from "./biomes.js";
 
-// Fields summarized over land cells; water cells (ocean and lakes) hold fixed values (moisture 1, distance 0).
+// Fields summarized over land cells; water cells (ocean and lakes) hold moisture 1, and below-sea water cells distance 0 (lake cells made of flooded land keep their distance).
 const LAND_FIELDS = ["elevation", "slope", "temperature", "moisture", "distanceToWater"];
 
 function mean(values) {

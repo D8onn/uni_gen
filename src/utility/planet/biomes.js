@@ -57,7 +57,7 @@ export function classifyClimateBiome(temperature, moisture) {
 	return "Grasslands";
 }
 
-// `coastal` is true for land touching water (the ocean or a lake); elevation is in the same units as maxElevation.
+// `coastal` is true for land touching a below-sea water cell (the ocean, a sea or a small landlocked body; it is set before lakes are made, so land-depression lakes never make a coast); elevation is in the same units as maxElevation.
 export function classifyBiome({ elevation, temperature, moisture, coastal }, maxElevation) {
 	if (elevation < SEA_LEVEL * maxElevation) return "Water";
 	if (elevation > MOUNTAIN_LEVEL * maxElevation) return "Mountains";
