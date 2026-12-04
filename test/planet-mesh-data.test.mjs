@@ -38,7 +38,7 @@ function hashMeshData(meshData) {
 test("mesh data matches the geometry rendered before world data was split out", () => {
 	// From the pre-split createPlanet renderer at the WG-05 commit fee761d, fed this world: `node scripts/golden-mesh-hashes.mjs fee761d7c16940472f2f26d6495d8df474ce99ab --world .`
 	// (the old renderer draws the world data of this checkout, with Lake added to its colour table). Never from the code under test.
-	// With the river moisture (UNI-30) they changed from 2f32a24d... and 1cb24559... (the lake world, whose hashes this script reproduced at aca4432 with `--world`).
+	// With the river moisture (UNI-30) they changed from 2f32a24d... and 1cb24559... (the world of the lakes, whose hashes this script reproduced at aca4432 with `--world`).
 	// Before the lakes (UNI-30) they were 795ed608... and 3f3ac69f..., from the old renderer at 013ac39; the same script with `--world` at the pre-lake tree reproduces them.
 	const goldenHashes = [
 		[80, 12345, "338c24a57d4cde79000edcb0cca3c95a9cafb5daaa1093f992da78b9e9c4ed25"],

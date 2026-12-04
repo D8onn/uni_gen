@@ -1,7 +1,8 @@
 // Prints the simulation values pinned in tests that depend on the generated world, measured on the CURRENT world
 // by the simulation code at git refs (never by the code under test), so a change to world generation can re-pin them.
 // Lake cells are given as "Water", the only water biome those older trees know.
-// Usage: node scripts/pinned-run-values.mjs [simulation-ref] [wg11-ref]  (defaults: 04d7621, 3469ee0^)
+// The zero-consumer digest (test/consumers.test.mjs) is the exception: its tree, aca4432, is the last before consumers and already has lakes, so it gets the world as it is.
+// Usage: node scripts/pinned-run-values.mjs [simulation-ref] [wg11-ref] [zero-consumer-ref]  (defaults: 04d7621, 3469ee0^, aca4432)
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
@@ -12,6 +13,7 @@ import { createGlobeMap } from "../src/utility/planet/createGlobeMap.js";
 
 const simulationRef = process.argv[2] ?? "04d7621";
 const wg11Ref = process.argv[3] ?? "3469ee0^";
+const zeroConsumerRef = process.argv[4] ?? "aca4432";
 const repoRoot = resolve(new URL("..", import.meta.url).pathname);
 const workDirs = [];
 
@@ -75,6 +77,26 @@ try {
 		const tick = counts({ ...PARAMS, seed, founders: 2 }, 200).findIndex((count) => count === 0) + 1;
 		if (tick > 100 && tick <= 149) console.log(`  extinct run candidate: seed ${seed}, founders 2, extinct at tick ${tick}`);
 	}
+
+	console.log(`Zero-consumer digest (test/consumers.test.mjs), simulation at ${zeroConsumerRef}:`);
+	const before = await importTree(zeroConsumerRef, "ecology/simulation.js");
+	const beforeInput = await import(pathToFileURL(join(workDirs.at(-1), "src/utility/ecology/simulationInput.js")));
+	const globe = createGlobeMap({ poleToPoleCells: 20, seed: 42 });
+	const land = globe.cells.filter((cell) => cell.biome !== "Water").map((cell) => cell.id);
+	const zero = before.createSimulation();
+	zero.setWorld(beforeInput.extractSimulationInput(globe));
+	zero.configure({ seed: 42, founders: 400, producerPreset: "evolving", dispersal: 0.1, speed: 10, axialTilt: 23.4, yearDays: 5 });
+	const zeroHash = createHash("sha256");
+	const text = (value) => JSON.stringify(value, (_key, v) => (ArrayBuffer.isView(v) ? Array.from(v) : v));
+	let at = 0;
+	for (const target of [0, 1, 50, 200, 400]) {
+		zero.step(target - at);
+		at = target;
+		const { summary, groups, conditions, cells } = zero.snapshot();
+		zeroHash.update(text({ summary, groups, conditions, cells }));
+		for (const id of land) zeroHash.update(text(zero.inspectCell(id)));
+	}
+	console.log(`  ${zeroHash.digest("hex")}`);
 
 	console.log(`WG-11 hashes (test/population-dispersal.test.mjs, 12 cells, seed 3), module at ${wg11Ref}:`);
 	const { createHabitat } = await importTree(wg11Ref, "ecology/habitat.js");

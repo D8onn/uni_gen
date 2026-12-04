@@ -146,12 +146,12 @@ test("river cells get the river bonus, land next to a river gets half of it, and
 	const cells = createDrainage([-0.2, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9], [0]);
 	assert.deepEqual(cells.map((cell) => cell.hasRiver), [false, true, true, true, true, true, true, true, false, false]);
 
-	const moisture = addRiverMoisture(cells, [1, ...Array(9).fill(0.5)]);
+	const moisture = addRiverMoisture(cells, [0.3, ...Array(9).fill(0.5)]);
 	assert.equal(RIVER_MOISTURE_BONUS, 0.1);
 	assert.deepEqual(moisture.slice(1, 8).map((value) => value.toFixed(12)), Array(7).fill("0.600000000000"));
 	assert.equal(moisture[8], 0.5 + RIVER_MOISTURE_BONUS / 2);
 	assert.equal(moisture[9], 0.5);
-	assert.equal(moisture[0], 1);
+	assert.equal(moisture[0], 0.3);
 });
 
 test("the river bonus is clamped to 1, leaves its input alone, and takes the bonus as a parameter", () => {
@@ -172,15 +172,16 @@ test("lake and water cells next to a river get no bonus and are not banks", () =
 	assert.deepEqual(cells.map((cell) => cell.hasRiver), [false, true, true, false, true, true, false, false]);
 	assert.equal(cells[3].lakeId, 0);
 
-	const moisture = addRiverMoisture(cells, [1, 0.4, 0.4, 1, 0.4, 0.4, 0.4, 0.4]);
-	assert.equal(moisture[0], 1);
-	assert.equal(moisture[3], 1);
+	// Water and lake start well below 1, so a bonus on them would show instead of being clamped away.
+	const moisture = addRiverMoisture(cells, [0.3, 0.4, 0.4, 0.3, 0.4, 0.4, 0.4, 0.4]);
+	assert.equal(moisture[0], 0.3);
+	assert.equal(moisture[3], 0.3);
 	assert.deepEqual([moisture[1], moisture[2], moisture[4], moisture[5]].map((value) => value.toFixed(12)), Array(4).fill("0.500000000000"));
 	assert.equal(moisture[6], 0.4 + RIVER_MOISTURE_BONUS / 2);
 	assert.equal(moisture[7], 0.4);
 	// A land cell whose only wet neighbor is a lake or water is not a bank.
 	const shore = createDrainage([-0.2, 0.1, 0.2], [0]);
-	assert.deepEqual(addRiverMoisture(shore, [1, 0.4, 0.4]), [1, 0.4, 0.4]);
+	assert.deepEqual(addRiverMoisture(shore, [0.3, 0.4, 0.4]), [0.3, 0.4, 0.4]);
 });
 
 test("the river bonus is deterministic and does not depend on the order of the cells", () => {

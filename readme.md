@@ -12,7 +12,7 @@ To run the generator, use the command `npx vite` to run locally.
 
 Run `npm test` for the spherical grid and determinism checks and `npx vite build` for a production build.
 
-Some tests pin values that depend on the generated world: the golden mesh hashes, the WG-11 dispersal hashes, the seed-42 population snapshot, and a few ticks and counts in the stop-condition tests. They are never taken from the code under test. `node scripts/golden-mesh-hashes.mjs fee761d7c16940472f2f26d6495d8df474ce99ab --world .` prints the mesh hashes by drawing the world of this checkout with the old pre-split renderer (without `--world` the old commit also builds the world), and `node scripts/pinned-run-values.mjs` prints the other values by running the simulation at an older commit on this checkout's world. Run them again, and say so in the PR, whenever world generation changes. The last time was UNI-30 (lakes).
+Some tests pin values that depend on the generated world: the golden mesh hashes, the WG-11 dispersal hashes, the seed-42 population snapshot, a few ticks and counts in the stop-condition tests, and the zero-consumer digest in `test/consumers.test.mjs`. They are never taken from the code under test. `node scripts/golden-mesh-hashes.mjs fee761d7c16940472f2f26d6495d8df474ce99ab --world .` prints the mesh hashes by drawing the world of this checkout with the old pre-split renderer (without `--world` the old commit also builds the world), and `node scripts/pinned-run-values.mjs` prints the other values by running the simulation at an older commit on this checkout's world (the zero-consumer digest from the last tree before consumers, aca4432, fed this world). Run them again, and say so in the PR, whenever world generation changes. The last time was UNI-30 (river moisture).
 
 `npm run test:e2e` runs the browser tests in `e2e/` with Playwright, kept out of `npm test` so that suite stays fast and needs no browser. It builds a test-only bundle (`vite.e2e.config.js`, output in `dist-e2e/`), serves it with `vite preview` on port 4317 (set `E2E_PORT` to use another), and drives headless Chromium with software rendering (SwiftShader), so it needs no GPU. The test bundle is the shipped source plus one injected line that exposes the camera, orbit controls, world, marker mesh and selected-group patch as `window.__e2e`, so tests can aim the camera at a cell or a marker and click it with the real mouse; the shipped source has no test hook. The tests cover loading without console errors (the browser's request for a favicon is ignored), Play, Pause, Step, Reset and Apply, settings round-tripping between the URL and the panel, every view with its legend, real clicks on all 12 pentagons, both poles and 40 other cells, the 4-pixel drag rule, the inspector following ticks, the Escape rule, the hover tooltip (shown at the cell, hidden while orbiting and drawing, and still working after a Load run), hover and a click naming the same cell on the same pixel for a sample of pixels from the middle of the disc to its edge, marker clicks (a hidden marker is not clickable, and its group's patch is hidden with it) and text selected inside values that change every tick (a single value and a drag across several) keeping its text while the run continues and the values catching up once it is cleared, a held selection released by an orbit drag, a click on the selected cell, a click on another cell, Close, Escape and collapsing the inspector, and Copy link, Save run and Load run (a saved run returns at its tick, paused, with its settings; a wrong file changes nothing), the keyboard shortcuts (where they are ignored, Space on a focused button, a held Shift), the panels' sizes and toggles on a 400 by 800 screen and on a desktop one, and emulated touch (taps, one-finger drags, pinches through CDP's `Input.dispatchTouchEvent`, the tooltip not sticking, and drawing the start area with a finger). It exits non-zero when a test fails and takes about two minutes.
 
@@ -257,39 +257,39 @@ Consumers (UNI-37, owner-approved package A) are a second species in the communi
 - **Settings:** the six rates are Advanced settings with URL names `consumerGrazing`, `consumerEfficiency`, `consumerUpkeep`, `consumerReproduction`, `consumerOffspring`, `consumerMaxAge` (defaults above; see the table under Running the Simulation), shown in the panel under Advanced, Consumers. They are saved in a run file's `effective.species[1]`.
 - **Views and history:** the snapshot keeps the producer fields unchanged (`summary`, `groups`, `cells` and the globe's markers and views describe the producers) and adds `species`, one entry per species in order, `{ kind, count, occupiedCells, lastTick, totals }` plus `totalBiomass` (producer) or `totalEnergy` (consumer). The panel's count line is `Producers n` (the line and chart that were `Organisms` before consumers; there is no total line), and `Consumers n` is shown when there are or were meant to be consumers, and a **Consumers** chart appears once a run has had any. The history has a `consumers` column (the CSV's last). Consumers have no markers and are not in the cell inspector yet (per-species views are UNI-39). The stop conditions (`extinct`, `count-above`, `count-below`) and **Extinct at tick N** follow the producers' count.
 
-**Recorded runs** (`node scripts/consumer-run.mjs --seed <seed> --ticks 3000 --every 500`: the 80-cell world of the seed, 1,000 `evolving` producers, 100 consumers, dispersal 0.1, the default consumer rates; 2026-12-04). Consumers persist at low density and do not grow, because they cannot move: each stays in the few cells it started in or was born in, where it keeps cropping 2% a tick. Producers are within about 1% of a run without consumers (13,705 at tick 3,000 on seed 42).
+**Recorded runs** (`node scripts/consumer-run.mjs --seed <seed> --ticks 3000 --every 500`: the 80-cell world of the seed, 1,000 `evolving` producers, 100 consumers, dispersal 0.1, the default consumer rates; re-run 2026-12-04 on the tree with the river moisture of UNI-30, so the world, and with it every number, differs from the first run on main). Consumers persist at low density and do not grow, because they cannot move: each stays in the few cells it started in or was born in, where it keeps cropping 2% a tick. Producers are within about 1% of a run without consumers (13,848 at tick 3,000 on seed 42, against 13,889 with them).
 
 | Seed | Tick | Producers | Consumers | Consumer cells | Consumer births / deaths (starved, old age) so far |
 | --- | --- | --- | --- | --- | --- |
-| 42 | 0 | 1,000 | 100 | 97 | 0 / 0 |
-| 42 | 500 | 7,802 | 80 | 41 | 186 / 34 + 172 |
-| 42 | 1000 | 10,309 | 33 | 15 | 256 / 42 + 281 |
-| 42 | 2000 | 12,489 | 15 | 7 | 312 / 45 + 352 |
-| 42 | 3000 | 13,588 | 13 | 5 | 359 / 45 + 401 |
-| 12345 | 0 | 1,000 | 100 | 97 | 0 / 0 |
-| 12345 | 500 | 7,838 | 51 | 23 | 107 / 52 + 104 |
-| 12345 | 1000 | 10,289 | 30 | 12 | 156 / 55 + 171 |
-| 12345 | 2000 | 12,342 | 24 | 8 | 234 / 56 + 254 |
-| 12345 | 3000 | 13,590 | 13 | 6 | 299 / 57 + 329 |
-| 1 | 0 | 1,000 | 100 | 96 | 0 / 0 |
-| 1 | 500 | 7,666 | 46 | 22 | 118 / 39 + 133 |
-| 1 | 1000 | 10,059 | 22 | 9 | 156 / 40 + 194 |
-| 1 | 2000 | 12,095 | 11 | 5 | 196 / 41 + 244 |
-| 1 | 3000 | 13,510 | 9 | 3 | 234 / 41 + 284 |
+| 42 | 0 | 1,000 | 100 | 98 | 0 / 0 |
+| 42 | 500 | 8,123 | 55 | 26 | 135 / 42 + 138 |
+| 42 | 1000 | 10,465 | 15 | 10 | 175 / 43 + 217 |
+| 42 | 2000 | 12,763 | 12 | 5 | 213 / 45 + 256 |
+| 42 | 3000 | 13,889 | 8 | 3 | 240 / 45 + 287 |
+| 12345 | 0 | 1,000 | 100 | 95 | 0 / 0 |
+| 12345 | 500 | 7,465 | 58 | 26 | 116 / 58 + 100 |
+| 12345 | 1000 | 10,116 | 20 | 10 | 153 / 60 + 173 |
+| 12345 | 2000 | 12,438 | 7 | 3 | 189 / 63 + 219 |
+| 12345 | 3000 | 13,601 | 9 | 3 | 216 / 63 + 244 |
+| 1 | 0 | 1,000 | 100 | 97 | 0 / 0 |
+| 1 | 500 | 7,756 | 53 | 27 | 145 / 37 + 155 |
+| 1 | 1000 | 9,856 | 24 | 10 | 188 / 42 + 222 |
+| 1 | 2000 | 12,233 | 15 | 7 | 246 / 43 + 288 |
+| 1 | 3000 | 13,528 | 18 | 5 | 298 / 44 + 336 |
 
 Most deaths are old age (age 300). The defaults come from the owner's decision; they were chosen on seed 42 by the explorer who proposed them, so seeds 12345 and 1 are the check outside it, and the low density may need movement (UNI-38) to change.
 
-**Tick cost** (`node scripts/consumer-benchmark.mjs --reps 5`; seed 42, 1,000 evolving producers stepped 1,800 ticks to about 12.2k, then 200 timed ticks of `stepCommunity`). Every row continues from the same state (copied through the run file's save and restore), with consumers added on producer cells, and the rows are stepped one tick at a time in turn, so load that changes during a window hits all rows alike (this machine's load average was about 18 on 14 cores while it ran, and stepping five runs in turn costs cache, so the absolute ms/tick are higher than a run alone, about 7.5 ms at this size; compare rows with each other). Five reps, median ms/tick and each rep's difference from the no-consumer row of the same rep:
+**Tick cost** (`node scripts/consumer-benchmark.mjs --reps 9`, run on the tree with the river moisture of UNI-30; seed 42, 1,000 evolving producers stepped 1,800 ticks to about 12.4k, then 200 timed ticks of `stepCommunity`). Every row continues from the same state (copied through the run file's save and restore), with consumers added on producer cells, and the rows are stepped one tick at a time in turn, so load that changes during a window hits all rows alike (this machine's load average was about 20 on 14 cores while it ran, and stepping five runs in turn costs cache, so the absolute ms/tick are higher than a run alone, about 7.5 ms at this size, a figure from the first run on main that was not re-measured; compare rows with each other). Nine reps, median ms/tick and each rep's difference from the no-consumer row of the same rep (a first run of five reps on a busier machine gave the same picture with more noise):
 
 | Consumers added at tick 1,800 | Share at the start | Median ms/tick | Difference per rep (ms) | Consumers at the end of the window |
 | --- | --- | --- | --- | --- |
-| none | 0% | 10.86 | | 0 |
-| 100 (energy 0.5) | 0.8% | 11.04 | +0.26, +0.31, +0.55, +0.44, +0.18 | 206 |
-| 200 (energy 0.5) | 1.6% | 11.09 | +0.10, +0.19, +0.64, +0.46, +0.23 | 398 |
-| forced 10% (1,352, energy 1.0) | 10.0% | 10.83 | −0.29, +0.03, +0.20, +0.23, −0.03 | 2,960 |
-| forced 30% (5,216, energy 1.0) | 30.0% | 10.44 | +0.76, −0.29, +1.62, +0.02, −0.42 | 7,778 |
+| none | 0% | 12.37 | | 0 |
+| 100 (energy 0.5) | 0.8% | 13.06 | +0.38, +0.38, +1.13, +0.92, +0.69, +0.39, +0.45, +0.76, +0.61 | 214 |
+| 200 (energy 0.5) | 1.6% | 12.96 | +0.21, +0.50, +1.58, −2.23, +0.59, +0.39, +0.28, +0.50, +0.46 | 408 |
+| forced 10% (1,374, energy 1.0) | 10.0% | 12.52 | +1.00, +0.27, +1.58, −3.52, +0.15, +0.17, +1.26, +0.18, +0.29 | 2,974 |
+| forced 30% (5,300, energy 1.0) | 30.0% | 12.36 | +1.15, −0.05, +0.73, −5.21, −0.01, −0.29, +1.18, −0.09, +0.05 | 8,026 |
 
-With 100 to 200 consumers the tick costs about 0.2 to 0.5 ms more (about 2 to 4%): the consumer phase grazes with one pass over the producers (and a copy of their per-cell biomass), whatever the number of consumers. At the forced 10% and 30% shares no difference stands out of the noise, because the consumers eat the producers down (12.2k to 11.3k and 9.4k producers over the window) and fewer producers cost less. Forced shares are not a steady state (consumers placed with energy 1.0 breed at once and the share changes over the window); they measure the cost of the consumer phase at those sizes, not a sustainable community. Unforced, consumers settle at a few dozen (see the recorded runs).
+With 100 to 200 consumers the tick costs about 0.4 to 0.6 ms more (about 3 to 5%; the first run on main found 0.2 to 0.5 ms, 2 to 4%, and the difference is within what load moves): the consumer phase grazes with one pass over the producers (and a copy of their per-cell biomass), whatever the number of consumers. With 100 consumers every rep is slower; with 200 all but one noisy rep are. At the forced 10% and 30% shares no difference stands out of the noise, because the consumers eat the producers down (12.4k to 11.3k and 9.6k producers over the window) and fewer producers cost less. Forced shares are not a steady state (consumers placed with energy 1.0 breed at once and the share changes over the window); they measure the cost of the consumer phase at those sizes, not a sustainable community. Unforced, consumers settle at a few dozen or fewer (see the recorded runs).
 
 ## Heritable Traits
 
