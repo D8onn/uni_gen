@@ -14,6 +14,8 @@ const OROGRAPHIC_RAINFALL = 1;
 const COASTAL_DISTANCE = 0.08;
 const COASTAL_MOISTURE = 0.15;
 const NOISE_MOISTURE = 0.25;
+// Moisture added to a river cell; land cells next to a river get half of it (the bank).
+export const RIVER_MOISTURE_BONUS = 0.1;
 const CONVERGENCE_TOLERANCE = 1e-9;
 
 function clamp(value, min, max) {
@@ -109,4 +111,18 @@ export function calculateClimate(cells, { maxElevation, moistureNoise = () => 0 
 		);
 	});
 	return { temperature, moisture, humidity, humidityPasses, humidityConverged };
+}
+
+// Static river moisture, applied once at generation: each river land cell gets +bonus and each other land cell next to one
+// gets +bonus/2, clamped to 1. Cells need id, neighbors, biome ("Water" or not), hasRiver and lakeId (null unless a lake cell).
+// Water and lake cells are not land and are left as they are. Returns a new moisture array indexed by cell id.
+export function addRiverMoisture(cells, moisture, bonus = RIVER_MOISTURE_BONUS) {
+	const isLand = (cell) => cell.biome !== "Water" && (cell.lakeId ?? null) === null;
+	return moisture.map((value, id) => {
+		const cell = cells[id];
+		if (!isLand(cell)) return value;
+		if (cell.hasRiver) return clamp(value + bonus, 0, 1);
+		const onBank = cell.neighbors.some((neighborId) => cells[neighborId].hasRiver && isLand(cells[neighborId]));
+		return onBank ? clamp(value + bonus / 2, 0, 1) : value;
+	});
 }
