@@ -5,7 +5,7 @@ import {
 	createCommunity,
 	createPopulation,
 	EVOLVING_PRODUCER,
-	getCellView,
+	getCellViews,
 	getCommunity,
 	stepCommunity,
 	stepPopulation,
@@ -29,19 +29,17 @@ function lineWorld(count) {
 	};
 }
 
-// What each cell holds, summed over the community's organisms: each species' cells first, then added up species by species.
+// What each cell holds of each species, counted from the organisms: `{ biomass, count }` per producer species and `{ energy, count }` per consumer species.
 function cellTotals(community) {
-	const biomass = new Float64Array(community.habitable.length);
-	const count = new Int32Array(biomass.length);
-	for (const { organisms } of community.populations) {
-		const own = new Float64Array(biomass.length);
+	return community.populations.map(({ kind, organisms }) => {
+		const amount = new Float64Array(community.habitable.length);
+		const count = new Int32Array(amount.length);
 		for (const organism of organisms) {
-			own[organism.cellId] += organism.biomass;
+			amount[organism.cellId] += kind === "consumer" ? organism.energy : organism.biomass;
 			count[organism.cellId] += 1;
 		}
-		own.forEach((value, cellId) => (biomass[cellId] += value));
-	}
-	return { biomass, count };
+		return kind === "consumer" ? { energy: amount, count } : { biomass: amount, count };
+	});
 }
 
 test("a one-species community is what createPopulation returns: its population is the community's only one, and tick, nextId and the caps are shared state", () => {
@@ -59,10 +57,12 @@ test("a one-species community is what createPopulation returns: its population i
 	assert.equal(community.nextId, 40);
 	community.tick = 3;
 	assert.equal(population.tick, 3);
-	// The cap is the species' parameter, so changing it there changes the community's.
-	population.species.maxPerCell = 9;
+	// The caps are the community's own: set when it is made, and not read from the first species afterwards.
+	community.maxPerCell = 9;
 	assert.equal(community.maxPerCell, 9);
-	assert.deepEqual(Object.keys(population), ["seed", "tick", "nextId", "species", "organisms", "lastTick", "totals", "habitable", "dispersals"]);
+	assert.equal(population.species.maxPerCell, 7);
+	assert.deepEqual(Object.keys(population), ["kind", "seed", "tick", "nextId", "species", "organisms", "lastTick", "totals", "habitable", "dispersals"]);
+	assert.equal(population.kind, "producer");
 	assert.ok(!("species" in population.organisms[0]), "organisms carry no species field");
 });
 
@@ -158,39 +158,41 @@ test("offspring of every species are admitted against one cell cap, species by s
 	assert.equal(crowded.nextId, 5);
 });
 
-test("the cell view is the producers per cell at the start of the tick, before any species has fed, grown or died", () => {
+test("each species has its own view of the cells at the start of the tick, before any species has fed, grown or died", () => {
 	const habitat = createHabitat(world);
 	const community = createCommunity(world, {
 		seed: 8,
 		members: [{ initialCount: 200, species: EVOLVING_PRODUCER }, { initialCount: 200, species: { growthRate: 0.4, mortalityChance: 0.05 } }],
 	});
-	assert.deepEqual(community.view, cellTotals(community), "before the first tick it is the founders");
+	assert.deepEqual(community.views, cellTotals(community), "before the first tick they are the founders");
+	assert.equal(community.views.length, 2);
 	for (let tick = 0; tick < 6; tick++) {
 		const expected = cellTotals(community);
-		const copy = { biomass: Float64Array.from(community.view.biomass), count: Int32Array.from(community.view.count) };
-		assert.deepEqual(getCellView(community), expected);
+		assert.deepEqual(getCellViews(community), expected);
 		stepCommunity(community, habitat);
-		assert.ok(community.view.biomass instanceof Float64Array && community.view.count instanceof Int32Array);
-		assert.equal(community.view.biomass.length, world.cells.length);
-		assert.deepEqual(community.view, expected, `tick ${tick}`);
-		assert.notDeepEqual(cellTotals(community).biomass, expected.biomass, "the organisms have changed since");
-		assert.notEqual(community.view.biomass, copy.biomass);
+		for (const [index, view] of community.views.entries()) {
+			assert.ok(view.biomass instanceof Float64Array && view.count instanceof Int32Array);
+			assert.equal(view.biomass.length, world.cells.length);
+			assert.deepEqual(view, expected[index], `species ${index}, tick ${tick}`);
+		}
+		assert.notDeepEqual(cellTotals(community)[0].biomass, expected[0].biomass, "the organisms have changed since");
+		assert.notDeepEqual(community.views[0].biomass, community.views[1].biomass, "the species are not summed");
 	}
 });
 
-test("the view of a one-species community is that species' cells, and a view is never changed by later ticks", () => {
+test("a view of a one-species community is that species' cells, and a view is never changed by later ticks", () => {
 	const habitat = createHabitat(world);
 	const population = createPopulation(world, { seed: 2, initialCount: 150, species: EVOLVING_PRODUCER });
 	const community = getCommunity(population);
 	stepPopulation(population, habitat, 2);
 	const expected = cellTotals(community);
 	stepPopulation(population, habitat, 1);
-	const view = community.view;
-	assert.deepEqual(view, expected);
-	const snapshot = { biomass: Float64Array.from(view.biomass), count: Int32Array.from(view.count) };
+	const { views } = community;
+	assert.deepEqual(views, expected);
+	const snapshot = { biomass: Float64Array.from(views[0].biomass), count: Int32Array.from(views[0].count) };
 	stepPopulation(population, habitat, 1);
-	assert.notEqual(community.view, view);
-	assert.deepEqual(view, snapshot);
+	assert.notEqual(community.views, views);
+	assert.deepEqual(views[0], snapshot);
 });
 
 test("a run of two species is reproducible under a seed", () => {

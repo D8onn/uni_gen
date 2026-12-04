@@ -3,8 +3,8 @@ import { getGroupDivergence, TRAITS } from "./population.js";
 
 export const HISTORY_INTERVAL = 10;
 
-// The columns of a sample, in CSV order. `births` and `deaths` are cumulative since tick 0 (the population's `totals`, deaths summed over causes); the means and divergences are null when there is nothing to report (an empty population, or no variation between regions).
-export const HISTORY_COLUMNS = ["tick", "count", "temperatureOptimum", "moistureOptimum", "births", "deaths", "temperatureDivergence", "moistureDivergence"];
+// The columns of a sample, in CSV order. `count` is the producers and `consumers` the consumers alive; `births` and `deaths` are cumulative since tick 0 (the producer population's `totals`, deaths summed over causes); the means and divergences are null when there is nothing to report (an empty population, or no variation between regions).
+export const HISTORY_COLUMNS = ["tick", "count", "temperatureOptimum", "moistureOptimum", "births", "deaths", "temperatureDivergence", "moistureDivergence", "consumers"];
 
 export function createHistory() {
 	return Object.fromEntries(HISTORY_COLUMNS.map((column) => [column, []]));
@@ -24,8 +24,8 @@ function meanTraits(organisms) {
 	return sums.map((sum) => sum / organisms.length);
 }
 
-// Appends the population's current state as one sample; `regionOfCell` maps each cell id to its dispersal region (see `getGroupDivergence`).
-export function recordSample(history, population, regionOfCell) {
+// Appends the producer population's current state, and `consumers` (the number of consumers), as one sample; `regionOfCell` maps each cell id to its dispersal region (see `getGroupDivergence`).
+export function recordSample(history, population, regionOfCell, consumers = 0) {
 	const { organisms, totals } = population;
 	const means = meanTraits(organisms);
 	const { divergence } = getGroupDivergence(population, regionOfCell);
@@ -39,6 +39,7 @@ export function recordSample(history, population, regionOfCell) {
 		deaths: Object.values(totals.deaths).reduce((total, deaths) => total + deaths, 0),
 		temperatureDivergence: divergence?.[temperature].betweenShare ?? null,
 		moistureDivergence: divergence?.[moisture].betweenShare ?? null,
+		consumers,
 	};
 	for (const column of HISTORY_COLUMNS) history[column].push(sample[column]);
 }

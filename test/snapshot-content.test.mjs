@@ -71,8 +71,10 @@ test("a snapshot has exactly the content it had before it was made cheaper, over
 			stepPopulation(reference.population, reference.habitat, ticks);
 			simulation.step(ticks);
 			const label = `${JSON.stringify(params)} at tick ${reference.population.tick}`;
-			const snapshot = simulation.snapshot();
+			// The reference is a one-species producer community, so this also pins that a community with an empty consumer species steps the producers exactly as without one.
+			const { species, ...snapshot } = simulation.snapshot();
 			const expected = referenceSnapshot(reference);
+			assert.deepEqual(species.map(({ kind, count }) => [kind, count]), [["producer", expected.summary.count], ["consumer", 0]], label);
 			assert.deepStrictEqual(snapshot, expected, label);
 			for (const section of ["summary", "groups", "conditions", "cells"]) assert.deepEqual(Object.keys(snapshot[section]), Object.keys(expected[section]), `${section} keys, ${label}`);
 			assert.deepEqual(Object.keys(snapshot), Object.keys(expected), `keys, ${label}`);
@@ -94,7 +96,7 @@ test("the controller posts the same snapshot as the simulation makes, each array
 	simulation.configure(RUNS[0]);
 	simulation.step(25);
 	const expected = simulation.snapshot();
-	for (const section of ["summary", "groups", "conditions", "cells"]) assert.deepStrictEqual(message[section], expected[section], section);
+	for (const section of ["summary", "species", "groups", "conditions", "cells"]) assert.deepStrictEqual(message[section], expected[section], section);
 	const arrays = [...Object.values(message.conditions), ...Object.values(message.cells)];
 	assert.equal(new Set(transfer).size, arrays.length);
 	assert.deepEqual(transfer, arrays.map((array) => array.buffer));

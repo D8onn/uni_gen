@@ -11,7 +11,7 @@ test("Save run downloads the run, Load run restores it paused with its settings,
 	const errors = await openApp(page, "?seed=42&founders=300&producerPreset=evolving&dispersal=0.1&speed=10");
 	for (let step = 0; step < 12; step++) await button(page, "Step").click();
 	await expect.poll(() => readTick(page)).toBe(12);
-	const organisms = await readNumber(stats(page), "Organisms");
+	const organisms = await readNumber(stats(page), "Producers");
 	const link = page.url();
 
 	await button(page, "Copy link").click();
@@ -21,23 +21,23 @@ test("Save run downloads the run, Load run restores it paused with its settings,
 	const [download] = await Promise.all([page.waitForEvent("download"), button(page, "Save run").click()]);
 	expect(download.suggestedFilename()).toBe("uni-gen-run-seed42-tick12.json");
 	const text = await readFile(await download.path(), "utf8");
-	expect(JSON.parse(text)).toMatchObject({ format: "uni_gen-run", version: 1, seed: 42, tick: 12 });
+	expect(JSON.parse(text)).toMatchObject({ format: "uni_gen-run", version: 2, seed: 42, tick: 12 });
 
 	await field(page, "Founders").fill("40");
 	await button(page, "Apply").click(); // a different run, back at tick 0
 	await expect.poll(() => readTick(page)).toBe(0);
-	await expect(stats(page)).toContainText("Organisms   40");
+	await expect(stats(page)).toContainText("Producers   40");
 
 	await fileInput(page).setInputFiles({ name: "run.json", mimeType: "application/json", buffer: Buffer.from(text) });
 	await expect.poll(() => readTick(page)).toBe(12);
-	await expect(stats(page)).toContainText(`Organisms   ${organisms}`);
+	await expect(stats(page)).toContainText(`Producers   ${organisms}`);
 	await expect(field(page, "Founders")).toHaveValue("300");
 	await expect(button(page, "Play")).toBeVisible(); // paused
 	await expect.poll(() => page.url()).toBe(link);
 
 	for (const [name, edit, message] of [
 		["other.json", (file) => ({ ...file, seed: 7 }), /saved for seed 7/],
-		["future.json", (file) => ({ ...file, version: 2 }), /version 2/],
+		["future.json", (file) => ({ ...file, version: 3 }), /version 3/],
 		["broken.json", () => "{ not json", /not valid JSON/],
 	]) {
 		const contents = typeof edit(JSON.parse(text)) === "string" ? edit() : JSON.stringify(edit(JSON.parse(text)));

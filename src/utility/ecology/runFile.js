@@ -1,15 +1,19 @@
 // The saved-run file: a run's state as versioned JSON, and the checks that reject a file that is not for this world. No DOM or worker, so Node tests cover it.
 import { getSeasonalConditions } from "./seasons.js";
 import { HISTORY_COLUMNS, HISTORY_INTERVAL } from "./runHistory.js";
-import { DEATH_CAUSES, DEFAULT_PRODUCER, TRAITS } from "./population.js";
+import { DEATH_CAUSES, DEFAULT_CONSUMER, DEFAULT_PRODUCER, getCellViews, TRAITS } from "./population.js";
 import { DEFAULT_RESOURCE_RATES, RESOURCES } from "./habitat.js";
 import { DEFAULT_SEASON } from "./seasons.js";
 import { validateSimulationParams } from "./simulationParams.js";
 
 export const RUN_FORMAT = "uni_gen-run";
-export const RUN_VERSION = 1;
+export const RUN_VERSION = 2;
 
-const ORGANISM_COLUMNS = ["id", "cellId", "biomass", "age", "parentId", ...TRAITS];
+// The columns each kind of population keeps its organisms in (one array per field).
+const ORGANISM_COLUMNS = {
+	producer: ["id", "cellId", "biomass", "age", "parentId", ...TRAITS],
+	consumer: ["id", "cellId", "energy", "age", "parentId"],
+};
 
 function reject(message) {
 	throw new RangeError(message);
@@ -50,10 +54,11 @@ export function fingerprintWorld(world) {
 	return (4294967296 * (2097151 & low) + (high >>> 0)).toString(16).padStart(14, "0");
 }
 
-// The file's object for a run: `{ format, version, seed, worldFingerprint, params, effective, tick, population, habitat, stop, history }`.
-// `effective` is `{ species, rates, season }` with every value the run used, so the run does not depend on the code's presets and defaults of the day it is loaded; `params` is what the panel and URL show.
-// Besides that only the state that changes is kept: the population's organisms (as one array per field) and tallies, the habitat's resource stocks, and the history; the rest is built again from `effective` and the world.
-export function createRunFile({ params, effective, worldFingerprint, population, habitat, spent, extinctTick, history }) {
+// The file's object for a run: `{ format, version, seed, worldFingerprint, params, effective, tick, nextId, populations, habitat, stop, history }`.
+// `effective` is `{ species, rates, season }` with every value the run used, so the run does not depend on the code's presets and defaults of the day it is loaded; `species` lists every species' settings in population order (the producer's, then the consumer's); `params` is what the panel and URL show.
+// Besides that only the state that changes is kept: the community's tick and one id counter, each population's `kind`, organisms (as one array per field), tallies and dispersal counts, the habitat's resource stocks, and the history; the rest is built again from `effective` and the world.
+// Version 1 held the one producer population as `population`, with its own `nextId`, and `effective.species` was that species' settings; `parseRunFile` converts it.
+export function createRunFile({ params, effective, worldFingerprint, community, habitat, spent, extinctTick, history }) {
 	return {
 		format: RUN_FORMAT,
 		version: RUN_VERSION,
@@ -61,20 +66,44 @@ export function createRunFile({ params, effective, worldFingerprint, population,
 		worldFingerprint,
 		params: { ...params },
 		effective: structuredClone(effective),
-		tick: population.tick,
-		population: {
-			nextId: population.nextId,
+		tick: community.tick,
+		nextId: community.nextId,
+		populations: community.populations.map((population) => ({
+			kind: population.kind,
 			lastTick: structuredClone(population.lastTick),
 			totals: structuredClone(population.totals),
 			dispersals: { ...population.dispersals },
 			organisms: Object.fromEntries(
-				ORGANISM_COLUMNS.map((column) => [column, population.organisms.map((organism) => (TRAITS.includes(column) ? organism.traits[column] : organism[column]))])
+				ORGANISM_COLUMNS[population.kind].map((column) => [column, population.organisms.map((organism) => (TRAITS.includes(column) ? organism.traits[column] : organism[column]))])
 			),
-		},
+		})),
 		habitat: { resources: { water: [...habitat.resources.water], nutrients: [...habitat.resources.nutrients] } },
 		stop: { spent, extinctTick },
 		history: Object.fromEntries(HISTORY_COLUMNS.map((column) => [column, [...history[column]]])),
 	};
+}
+
+/**
+ * A version 1 file's object as a version 2 one, losslessly: the one population becomes the community's first (producer) population and its `nextId` the community's, `effective.species` becomes a list of the producer's settings and the default consumer settings,
+ * a consumer population with no organisms is added, and the history gets a `consumers` column of zeros (a version 1 run had none). A part that is missing or not an object is left out for the checks that follow to reject.
+ */
+function convertVersion1(file) {
+	const { population, effective, history } = file;
+	const converted = { ...file, version: RUN_VERSION };
+	delete converted.population;
+	if (isObject(effective)) converted.effective = { ...effective, species: [effective.species, { ...DEFAULT_CONSUMER }] };
+	if (isObject(population)) {
+		const { nextId, ...kept } = population;
+		const consumers = { kind: "consumer", lastTick: emptyTally(), totals: emptyTally(), dispersals: { lastTick: 0, total: 0 }, organisms: Object.fromEntries(ORGANISM_COLUMNS.consumer.map((column) => [column, []])) };
+		converted.nextId = nextId;
+		converted.populations = [{ kind: "producer", ...kept }, consumers];
+	}
+	if (isObject(history)) converted.history = { ...history, consumers: Array.isArray(history.tick) ? history.tick.map(() => 0) : [] };
+	return converted;
+}
+
+function emptyTally() {
+	return { births: 0, deaths: Object.fromEntries(DEATH_CAUSES.map((cause) => [cause, 0])) };
 }
 
 // A file name that says which world and tick the run is from.
@@ -83,8 +112,8 @@ export function runFileName({ seed, tick }) {
 }
 
 /**
- * Reads the file's text and checks its format, version, and world (`{ seed, worldFingerprint }` of the world it must fit), and its settings and tick;
- * returns the file's object, with `params` validated. The state inside is checked by `restorePopulation`, `restoreHabitat`, and `validateHistory`.
+ * Reads the file's text (version 1 is converted to version 2, see `createRunFile`) and checks its format, version, and world (`{ seed, worldFingerprint }` of the world it must fit), and its settings and tick;
+ * returns the file's object, with `params` validated. The state inside is checked by `restoreCommunity`, `restoreHabitat`, and `validateHistory`.
  * Throws a RangeError with a message fit to show to the user.
  */
 export function parseRunFile(text, { seed, worldFingerprint }) {
@@ -95,7 +124,8 @@ export function parseRunFile(text, { seed, worldFingerprint }) {
 		reject("The file is not valid JSON, so it is not a saved run.");
 	}
 	if (!isObject(file) || file.format !== RUN_FORMAT) reject(`The file is not a ${RUN_FORMAT} file.`);
-	if (file.version !== RUN_VERSION) reject(`The file is version ${JSON.stringify(file.version)} of the ${RUN_FORMAT} format; this page reads version ${RUN_VERSION}.`);
+	if (file.version !== RUN_VERSION && file.version !== 1) reject(`The file is version ${JSON.stringify(file.version)} of the ${RUN_FORMAT} format; this page reads versions 1 and ${RUN_VERSION}.`);
+	if (file.version === 1) file = convertVersion1(file);
 	if (file.seed !== seed) reject(`The run was saved for seed ${JSON.stringify(file.seed)}, but this page has the world of seed ${seed}.`);
 	if (file.worldFingerprint !== worldFingerprint) reject(`The run was saved on a different world than this page's (seed ${seed} either way, but the world has changed since, for example when world generation was updated).`);
 	if (!isObject(file.params)) reject("The file has no settings.");
@@ -106,7 +136,8 @@ export function parseRunFile(text, { seed, worldFingerprint }) {
 	}
 	if (file.params.seed !== seed) reject(`The file's settings are for seed ${file.params.seed}, but this page has the world of seed ${seed}.`);
 	if (!isCount(file.tick)) reject("The file's tick must be a non-negative integer.");
-	for (const part of ["effective", "population", "habitat", "stop", "history"]) if (!isObject(file[part])) reject(`The file has no ${part}.`);
+	for (const part of ["effective", "habitat", "stop", "history"]) if (!isObject(file[part])) reject(`The file has no ${part}.`);
+	if (!Array.isArray(file.populations)) reject("The file has no population.");
 	return file;
 }
 
@@ -114,16 +145,19 @@ export function parseRunFile(text, { seed, worldFingerprint }) {
 const hasKeysOf = (value, template) => isObject(value) && Object.keys(value).length === Object.keys(template).length && Object.keys(template).every((key) => Object.hasOwn(value, key));
 
 /**
- * The file's effective settings, `{ species, rates, season }`, checked to have every value the model has (none left to today's defaults) and nothing else;
- * the values themselves are checked when the habitat and population are built from them. Throws a RangeError.
+ * The file's effective settings, `{ species, rates, season }` with `species` the list of the producer's and the consumer's settings, checked to have every value the model has (none left to today's defaults) and nothing else;
+ * the values themselves are checked when the habitat and community are built from them. Throws a RangeError.
  */
 export function validateEffective(data) {
 	if (!isObject(data)) reject("The file has no effective settings.");
 	const { species, rates, season } = data;
 	const complete =
-		hasKeysOf(species, DEFAULT_PRODUCER) &&
-		hasKeysOf(species.uptake, DEFAULT_PRODUCER.uptake) &&
-		hasKeysOf(species.founderTraits, DEFAULT_PRODUCER.founderTraits) &&
+		Array.isArray(species) &&
+		species.length === 2 &&
+		hasKeysOf(species[0], DEFAULT_PRODUCER) &&
+		hasKeysOf(species[0].uptake, DEFAULT_PRODUCER.uptake) &&
+		hasKeysOf(species[0].founderTraits, DEFAULT_PRODUCER.founderTraits) &&
+		hasKeysOf(species[1], DEFAULT_CONSUMER) &&
 		hasKeysOf(rates, DEFAULT_RESOURCE_RATES) &&
 		RESOURCES.every((resource) => hasKeysOf(rates[resource], DEFAULT_RESOURCE_RATES[resource])) &&
 		hasKeysOf(season, DEFAULT_SEASON);
@@ -138,47 +172,68 @@ function readTally(tally, name) {
 	return { births: tally.births, deaths: Object.fromEntries(DEATH_CAUSES.map((cause) => [cause, tally.deaths[cause]])) };
 }
 
-/**
- * Sets a population just made, with no founders and from the file's effective settings (see `createPopulation`), to the file's state at `tick`, checking each organism against its cells and every number to be a number; throws a RangeError, leaving the population half set, so only call it on one that is thrown away on failure.
- */
-export function restorePopulation(population, data, tick) {
-	const { nextId, lastTick, totals, dispersals, organisms: columns } = data;
-	if (!isCount(nextId)) reject("The file's next organism id is malformed.");
-	if (!isObject(dispersals) || !isCount(dispersals.lastTick) || !isCount(dispersals.total)) reject("The file's dispersal counts are malformed.");
-	if (dispersals.lastTick > dispersals.total) reject("The file's last-tick dispersals are more than its total.");
-	if (!isObject(columns) || ORGANISM_COLUMNS.some((column) => !Array.isArray(columns[column]))) reject("The file's organisms are malformed.");
+// One population's organisms from the file's columns, each checked against the globe, the shared `nextId`, and `ids` (the ids of the populations read so far, which this adds to); `perCell` counts the community's organisms in each cell.
+function readOrganisms(population, columns, nextId, ids, perCell) {
+	const names = ORGANISM_COLUMNS[population.kind];
+	if (!isObject(columns) || names.some((column) => !Array.isArray(columns[column]))) reject("The file's organisms are malformed.");
 	const count = columns.id.length;
-	if (ORGANISM_COLUMNS.some((column) => columns[column].length !== count)) reject("The file's organism columns differ in length.");
+	if (names.some((column) => columns[column].length !== count)) reject("The file's organism columns differ in length.");
 	const cellCount = population.habitable.length;
 	const organisms = [];
-	const perCell = new Map();
 	let previousId = -1;
 	for (let index = 0; index < count; index++) {
-		const { id, cellId, biomass, age, parentId } = Object.fromEntries(ORGANISM_COLUMNS.map((column) => [column, columns[column][index]]));
-		const traits = Object.fromEntries(TRAITS.map((trait) => [trait, columns[trait][index]]));
+		const { id, cellId, biomass, energy, age, parentId } = Object.fromEntries(names.map((column) => [column, columns[column][index]]));
+		const traits = population.kind === "producer" ? Object.fromEntries(TRAITS.map((trait) => [trait, columns[trait][index]])) : null;
 		const problem =
-			(!isCount(id) || id <= previousId || id >= nextId) ? "an id that is not increasing and below the next id"
+			(!isCount(id) || id <= previousId || id >= nextId || ids.has(id)) ? "an id that is not increasing and below the next id"
 			: (!isCount(cellId) || cellId >= cellCount || !population.habitable[cellId]) ? "a cell that is not land on this globe"
-			: (!(typeof biomass === "number" && Number.isFinite(biomass) && biomass >= 0)) ? "a biomass that is not a non-negative number"
+			: (population.kind === "producer" && !(typeof biomass === "number" && Number.isFinite(biomass) && biomass >= 0)) ? "a biomass that is not a non-negative number"
+			: (population.kind === "consumer" && !(typeof energy === "number" && Number.isFinite(energy) && energy > 0)) ? "an energy that is not a positive number"
 			: !isCount(age) ? "an age that is not a non-negative integer"
 			: (parentId !== null && (!isCount(parentId) || parentId >= nextId)) ? "a parent id that is not null or an organism id"
-			: TRAITS.some((trait) => !isInRange(traits[trait], 0, 1)) ? "a trait outside 0 to 1"
+			: traits !== null && TRAITS.some((trait) => !isInRange(traits[trait], 0, 1)) ? "a trait outside 0 to 1"
 			: null;
 		if (problem !== null) reject(`The file's organism ${index} has ${problem}.`);
 		perCell.set(cellId, (perCell.get(cellId) ?? 0) + 1);
-		if (perCell.get(cellId) > population.species.maxPerCell) reject(`The file has more than ${population.species.maxPerCell} organisms in cell ${cellId}.`);
 		previousId = id;
-		organisms.push({ id, cellId, biomass, age, parentId, traits });
+		ids.add(id);
+		organisms.push(population.kind === "producer" ? { id, cellId, biomass, age, parentId, traits } : { id, cellId, energy, age, parentId });
 	}
-	if (count > population.species.maxOrganisms) reject(`The file has ${count} organisms, over the limit of ${population.species.maxOrganisms}.`);
-	Object.assign(population, {
-		tick,
-		nextId,
-		organisms,
-		lastTick: readTally(lastTick, "last-tick tally"),
-		totals: readTally(totals, "totals"),
-		dispersals: { lastTick: dispersals.lastTick, total: dispersals.total },
+	return organisms;
+}
+
+/**
+ * Sets a community just made, with no founders and from the file's effective settings (see `createCommunity`), to the file's state at `tick`: the clock, the one id counter, and every population
+ * (the file's `populations` must be the community's, kind for kind), checking each organism against its cells, the ids of the whole community, and the shared caps, and every number to be a number.
+ * Restoring the community as one object, not its populations one by one, is what keeps ids unique across species. `data` is `{ nextId, populations }`.
+ * Throws a RangeError, leaving the community half set, so only call it on one that is thrown away on failure.
+ */
+export function restoreCommunity(community, data, tick) {
+	const { nextId, populations: files } = data;
+	if (!isCount(nextId)) reject("The file's next organism id is malformed.");
+	const { populations, maxPerCell, maxOrganisms } = community;
+	if (!Array.isArray(files) || files.length !== populations.length || files.some((file, index) => !isObject(file) || file.kind !== populations[index].kind)) {
+		reject("The file's populations do not match the species of its effective settings.");
+	}
+	const ids = new Set();
+	const perCell = new Map();
+	const read = populations.map((population, index) => {
+		const { lastTick, totals, dispersals, organisms: columns } = files[index];
+		if (!isObject(dispersals) || !isCount(dispersals.lastTick) || !isCount(dispersals.total)) reject("The file's dispersal counts are malformed.");
+		if (dispersals.lastTick > dispersals.total) reject("The file's last-tick dispersals are more than its total.");
+		return {
+			organisms: readOrganisms(population, columns, nextId, ids, perCell),
+			lastTick: readTally(lastTick, "last-tick tally"),
+			totals: readTally(totals, "totals"),
+			dispersals: { lastTick: dispersals.lastTick, total: dispersals.total },
+		};
 	});
+	for (const [cellId, count] of perCell) if (count > maxPerCell) reject(`The file has more than ${maxPerCell} organisms in cell ${cellId}.`);
+	if (ids.size > maxOrganisms) reject(`The file has ${ids.size} organisms, over the limit of ${maxOrganisms}.`);
+	community.tick = tick;
+	community.nextId = nextId;
+	populations.forEach((population, index) => Object.assign(population, read[index]));
+	community.views = getCellViews(community);
 }
 
 /**
@@ -208,14 +263,14 @@ export function validateHistory(data, tick) {
 	for (const column of HISTORY_COLUMNS) {
 		const values = data[column];
 		if (!Array.isArray(values) || values.length !== length) reject(`The file's history should have ${length} samples in each column for tick ${tick}.`);
-		const valid = column === "tick" ? (value, index) => value === index * HISTORY_INTERVAL : (value) => value === null || Number.isFinite(value);
+		const valid = column === "tick" ? (value, index) => value === index * HISTORY_INTERVAL : column === "consumers" ? isCount : (value) => value === null || Number.isFinite(value);
 		if (!values.every(valid)) reject(`The file's history column ${column} is malformed.`);
 		history[column] = [...values];
 	}
 	return history;
 }
 
-// The file's stop-condition state: whether the condition has fired, and the tick the population went extinct (null while it has not, so with `count` organisms alive it must be null).
+// The file's stop-condition state: whether the condition has fired, and the tick the producers went extinct (null while they have not, so with `count` producers alive it must be null).
 export function validateStopState({ spent, extinctTick }, tick, count) {
 	if (typeof spent !== "boolean" || (extinctTick !== null && !(isCount(extinctTick) && extinctTick <= tick && count === 0))) reject("The file's stop-condition state is malformed.");
 	return { spent, extinctTick };
