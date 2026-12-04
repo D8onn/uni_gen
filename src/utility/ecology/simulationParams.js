@@ -6,11 +6,11 @@ import { DEFAULT_SEASON } from "./seasons.js";
 import { validateStart } from "./startArea.js";
 import { validateStopCondition } from "./stopCondition.js";
 
-export const SPECIES_NAMES = ["evolving", "neutral"];
-export const SPECIES_PRESETS = { evolving: EVOLVING_PRODUCER, neutral: {} };
+export const PRODUCER_PRESET_NAMES = ["evolving", "neutral"];
+export const PRODUCER_PRESETS = { evolving: EVOLVING_PRODUCER, neutral: {} };
 export const MAX_FOUNDERS = 100000;
 export const MAX_SPEED = 200;
-export const DEFAULT_SIMULATION_PARAMS = { founders: 1000, species: "evolving", dispersal: 0.1, speed: 10 };
+export const DEFAULT_SIMULATION_PARAMS = { founders: 1000, producerPreset: "evolving", dispersal: 0.1, speed: 10 };
 
 // Optional settings, one URL parameter each; `path` locates the value in the species or in the habitat rates (the season settings have none), and `kind` is a `LIMIT_KINDS` name.
 export const ADVANCED_SETTINGS = [
@@ -36,36 +36,45 @@ export const ADVANCED_SETTINGS = [
 
 const NUMBER_FIELDS = ["seed", "founders", "dispersal", "speed", ...ADVANCED_SETTINGS.map(({ name }) => name), "stopAt"];
 
-// The value an advanced setting takes when the params leave it out: the species preset's, the season's, or the habitat's default rate.
-export function defaultFor(setting, species) {
+// The value an advanced setting takes when the params leave it out: the producer preset's, the season's, or the habitat's default rate.
+export function defaultFor(setting, producerPreset) {
 	if (setting.group === "season") return DEFAULT_SEASON[setting.name];
-	if (setting.group === "species") return { ...DEFAULT_PRODUCER, ...SPECIES_PRESETS[species] }[setting.name];
+	if (setting.group === "species") return { ...DEFAULT_PRODUCER, ...PRODUCER_PRESETS[producerPreset] }[setting.name];
 	const [resource, rate] = setting.path;
 	return DEFAULT_RESOURCE_RATES[resource][rate];
 }
 
-// Returns a clean copy of `params`, or throws a RangeError naming the first invalid setting; advanced settings equal to their default are left out.
+// The producer preset name of `params`, which may still call it `species` (the setting's name before UNI-36, in old links and run files); giving both with different values is an error.
+function presetOf({ producerPreset, species }) {
+	if (producerPreset !== undefined && species !== undefined && producerPreset !== species) {
+		throw new RangeError("producerPreset and species (its old name) differ; give only producerPreset.");
+	}
+	return producerPreset ?? species;
+}
+
+// Returns a clean copy of `params` (with `producerPreset`, never `species`), or throws a RangeError naming the first invalid setting; advanced settings equal to their default are left out.
 export function validateSimulationParams(params) {
-	const { seed, founders, species, dispersal, speed } = params;
+	const { seed, founders, dispersal, speed } = params;
+	const producerPreset = presetOf(params);
 	if (!Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff) {
 		throw new RangeError("seed must be an unsigned 32-bit integer.");
 	}
 	if (!Number.isInteger(founders) || founders < 0 || founders > MAX_FOUNDERS) {
 		throw new RangeError(`founders must be an integer from 0 to ${MAX_FOUNDERS}.`);
 	}
-	if (!SPECIES_NAMES.includes(species)) {
-		throw new RangeError(`species must be one of: ${SPECIES_NAMES.join(", ")}.`);
+	if (!PRODUCER_PRESET_NAMES.includes(producerPreset)) {
+		throw new RangeError(`producerPreset must be one of: ${PRODUCER_PRESET_NAMES.join(", ")}.`);
 	}
 	if (!(dispersal >= 0 && dispersal <= 1)) throw new RangeError("dispersal must be a number from 0 to 1.");
 	if (!Number.isInteger(speed) || speed < 1 || speed > MAX_SPEED) {
 		throw new RangeError(`speed must be an integer from 1 to ${MAX_SPEED} ticks per second.`);
 	}
-	const clean = { seed, founders, species, dispersal, speed };
+	const clean = { seed, founders, producerPreset, dispersal, speed };
 	for (const setting of ADVANCED_SETTINGS) {
 		const value = params[setting.name];
 		if (value === undefined) continue;
 		if (!isWithinLimit(setting.kind, value)) throw new RangeError(`${setting.name} must ${describeLimit(setting.kind)}.`);
-		if (value !== defaultFor(setting, species)) clean[setting.name] = value;
+		if (value !== defaultFor(setting, producerPreset)) clean[setting.name] = value;
 	}
 	Object.assign(clean, validateStopCondition(params.stop, params.stopAt, { founders })); // `none`, the default, adds no keys
 	Object.assign(clean, validateStart(params.start)); // `random`, the default, adds no key
@@ -82,7 +91,9 @@ export function parseSimulationParams(search, { randomSeed = createRandomSeed } 
 		if (raw.trim() === "") throw new RangeError(`${name} must not be empty.`);
 		params[name] = Number(raw);
 	}
-	if (query.has("species")) params.species = query.get("species");
+	if (query.has("producerPreset") || query.has("species")) delete params.producerPreset;
+	if (query.has("producerPreset")) params.producerPreset = query.get("producerPreset");
+	if (query.has("species")) params.species = query.get("species"); // the old name; `validateSimulationParams` turns it into producerPreset
 	if (query.has("stop")) params.stop = query.get("stop");
 	if (query.has("start")) params.start = query.get("start");
 	params.seed ??= randomSeed();
@@ -101,7 +112,7 @@ export function readableQuery(query) {
 
 // The species overrides, habitat rates, and season that `createPopulation` and `createHabitat` take for validated `params`.
 export function resolveRun(params) {
-	const species = { ...SPECIES_PRESETS[params.species], dispersalChance: params.dispersal };
+	const species = { ...PRODUCER_PRESETS[presetOf(params)], dispersalChance: params.dispersal };
 	const rates = {};
 	const season = {};
 	for (const setting of ADVANCED_SETTINGS) {
@@ -121,7 +132,7 @@ export function resolveRun(params) {
 
 // Every advanced setting's value for `params`, whether given or defaulted.
 export function effectiveSettings(params) {
-	return Object.fromEntries(ADVANCED_SETTINGS.map((setting) => [setting.name, params[setting.name] ?? defaultFor(setting, params.species)]));
+	return Object.fromEntries(ADVANCED_SETTINGS.map((setting) => [setting.name, params[setting.name] ?? defaultFor(setting, presetOf(params))]));
 }
 
 // `params` with the dispersal and every advanced setting set to the effective settings' values (the ones a saved run used), keeping only those that differ from today's defaults; the settings with no URL parameter (`maxAge`, `uptake`, the biomass thresholds, `founderTraits`, `maxOrganisms`) are not in the result.
@@ -133,12 +144,12 @@ export function withEffectiveSettings(params, { species, rates, season }) {
 	return validateSimulationParams(merged);
 }
 
-// The advanced values to show after the species changes: a setting whose default differs between the two species takes the new species' default; the rest keep the values shown.
-export function refillForSpecies(values, fromSpecies, toSpecies) {
+// The advanced values to show after the producer preset changes: a setting whose default differs between the two presets takes the new preset's default; the rest keep the values shown.
+export function refillForPreset(values, fromPreset, toPreset) {
 	return Object.fromEntries(
 		ADVANCED_SETTINGS.map((setting) => {
-			const from = defaultFor(setting, fromSpecies);
-			const to = defaultFor(setting, toSpecies);
+			const from = defaultFor(setting, fromPreset);
+			const to = defaultFor(setting, toPreset);
 			return [setting.name, from === to ? values[setting.name] : to];
 		})
 	);

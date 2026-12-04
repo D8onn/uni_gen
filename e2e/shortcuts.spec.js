@@ -56,7 +56,7 @@ test("the keys are ignored while a field has focus and with Ctrl, Alt or Meta he
 
 	await page.getByRole("spinbutton", { name: "Dispersal", exact: true }).focus();
 	await page.keyboard.type(" r.2");
-	await page.getByRole("combobox", { name: "Species", exact: true }).focus();
+	await page.getByRole("combobox", { name: "Producer preset", exact: true }).focus();
 	await page.keyboard.type("r. 3");
 	await page.waitForTimeout(300);
 	expect(await readTick(page), "no step or reset from a field").toBe(1);

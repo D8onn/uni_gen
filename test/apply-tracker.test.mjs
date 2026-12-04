@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createApplyTracker } from "../src/ui/applyTracker.js";
 
-const START = { seed: 12345, founders: 500, species: "evolving", dispersal: 0.1, speed: 10 };
+const START = { seed: 12345, founders: 500, producerPreset: "evolving", dispersal: 0.1, speed: 10 };
 const REJECTED = { ...START, founders: 100000, maxPerCell: 1 };
 const VALID = { ...START, maxPerCell: 40 };
 

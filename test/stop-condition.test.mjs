@@ -10,7 +10,7 @@ import { createGlobeMap } from "../src/utility/planet/createGlobeMap.js";
 
 // The helpers below copy those in simulation.test.mjs, which does not export them.
 const CELLS = 20;
-const PARAMS = { seed: 7, founders: 60, species: "evolving", dispersal: 0.2, speed: 10 };
+const PARAMS = { seed: 7, founders: 60, producerPreset: "evolving", dispersal: 0.2, speed: 10 };
 const EXTINCT = { ...PARAMS, seed: 39, founders: 2 }; // dies out at tick 132 on the 20-cell world
 
 const worlds = new Map();
@@ -77,11 +77,11 @@ test("stop and stopAt parse, validate, and round-trip canonically", () => {
 	assert.equal(parsed.stop, "tick");
 	assert.equal(parsed.stopAt, 50);
 	assert.deepEqual(parseSimulationParams(toSearchParams(parsed)), parsed);
-	assert.equal(toSearchParams(parsed).toString(), "seed=12345&founders=1000&species=evolving&dispersal=0.1&speed=10&stop=tick&stopAt=50");
-	assert.equal(toSearchParams(parseSimulationParams("?seed=1&stop=extinct")).toString(), "seed=1&founders=1000&species=evolving&dispersal=0.1&speed=10&stop=extinct");
+	assert.equal(toSearchParams(parsed).toString(), "seed=12345&founders=1000&producerPreset=evolving&dispersal=0.1&speed=10&stop=tick&stopAt=50");
+	assert.equal(toSearchParams(parseSimulationParams("?seed=1&stop=extinct")).toString(), "seed=1&founders=1000&producerPreset=evolving&dispersal=0.1&speed=10&stop=extinct");
 	const none = parseSimulationParams("?seed=12345&stop=none");
 	assert.equal("stop" in none, false);
-	assert.equal(toSearchParams(none).toString(), "seed=12345&founders=1000&species=evolving&dispersal=0.1&speed=10");
+	assert.equal(toSearchParams(none).toString(), "seed=12345&founders=1000&producerPreset=evolving&dispersal=0.1&speed=10");
 	const invalid = [
 		["stopAt=5", /stopAt must be left out when stop is none/],
 		["stop=extinct&stopAt=5", /stopAt must be left out when stop is extinct/],
@@ -310,7 +310,7 @@ test("a count condition set mid-run serialises, and its URL loads and runs", () 
 	assert.equal(harness.last("error"), undefined);
 	const { params } = harness.last("snapshot");
 	const query = toSearchParams(params).toString();
-	assert.equal(query, "seed=7&founders=60&species=evolving&dispersal=0.2&speed=10&stop=count-below&stopAt=70");
+	assert.equal(query, "seed=7&founders=60&producerPreset=evolving&dispersal=0.2&speed=10&stop=count-below&stopAt=70");
 	const reload = createHarness();
 	reload.controller.handle({ type: "configure", params: parseSimulationParams(query) });
 	assert.equal(reload.last("error"), undefined);

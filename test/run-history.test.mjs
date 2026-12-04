@@ -6,7 +6,7 @@ import { extractSimulationInput } from "../src/utility/ecology/simulationInput.j
 import { applyIncrement, createHistory, HISTORY_COLUMNS, HISTORY_INTERVAL, historyLength, historyToCsv } from "../src/utility/ecology/runHistory.js";
 import { createGlobeMap } from "../src/utility/planet/createGlobeMap.js";
 
-const PARAMS = { seed: 7, founders: 60, species: "evolving", dispersal: 0.2, speed: 10 };
+const PARAMS = { seed: 7, founders: 60, producerPreset: "evolving", dispersal: 0.2, speed: 10 };
 const input = structuredClone(extractSimulationInput(createGlobeMap({ poleToPoleCells: 20, seed: PARAMS.seed })));
 
 function createLoadedSimulation(params = PARAMS) {

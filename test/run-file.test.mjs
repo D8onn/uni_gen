@@ -20,7 +20,7 @@ const water = world.cells.find((cell) => isWaterBiome(cell.biome)).id;
 const PARAMS = {
 	seed: SEED,
 	founders: 300,
-	species: "evolving",
+	producerPreset: "evolving",
 	dispersal: 0.2,
 	speed: 10,
 	axialTilt: 23.4,
@@ -45,7 +45,7 @@ function observe(simulation, cells = [0, land[10], land[40], land[80]]) {
 const saved = (simulation) => JSON.stringify(simulation.exportRun());
 
 test("a saved run loaded into a fresh simulation continues identically to an uninterrupted one", () => {
-	for (const params of [PARAMS, { ...PARAMS, axialTilt: undefined, yearDays: undefined, species: "neutral", start: undefined }]) {
+	for (const params of [PARAMS, { ...PARAMS, axialTilt: undefined, yearDays: undefined, producerPreset: "neutral", start: undefined }]) {
 		const clean = Object.fromEntries(Object.entries(params).filter(([, value]) => value !== undefined));
 		const uninterrupted = simulate(clean);
 		uninterrupted.step(137 + 100);
@@ -83,7 +83,7 @@ test("the stop condition resumes: a pending one fires at its tick, and a spent o
 });
 
 test("an extinct run's extinction tick is kept", () => {
-	const extinct = simulate({ seed: SEED, founders: 3, species: "evolving", dispersal: 0, speed: 10, mortalityChance: 0.9 });
+	const extinct = simulate({ seed: SEED, founders: 3, producerPreset: "evolving", dispersal: 0, speed: 10, mortalityChance: 0.9 });
 	extinct.step(20);
 	const { extinctTick } = extinct.snapshot();
 	assert.ok(extinctTick !== null);

@@ -121,7 +121,7 @@ test("Escape cancels an edit in a panel field and clears the selection anywhere 
 	await field(page, "Founders").focus();
 	await page.keyboard.press("Escape");
 	await expect(inspector(page)).toContainText("Cell 3000:");
-	await field(page, "Species").focus();
+	await field(page, "Producer preset").focus();
 	await page.keyboard.press("Escape");
 	await expect(inspector(page)).toContainText("Cell 3000:");
 
