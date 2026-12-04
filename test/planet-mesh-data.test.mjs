@@ -38,10 +38,11 @@ function hashMeshData(meshData) {
 test("mesh data matches the geometry rendered before world data was split out", () => {
 	// From the pre-split createPlanet renderer at the WG-05 commit fee761d, fed this world: `node scripts/golden-mesh-hashes.mjs fee761d7c16940472f2f26d6495d8df474ce99ab --world .`
 	// (the old renderer draws the world data of this checkout, with Lake added to its colour table). Never from the code under test.
+	// With the river moisture (UNI-30) they changed from 2f32a24d... and 1cb24559... (the world of the lakes, whose hashes this script reproduced at aca4432 with `--world`).
 	// Before the lakes (UNI-30) they were 795ed608... and 3f3ac69f..., from the old renderer at 013ac39; the same script with `--world` at the pre-lake tree reproduces them.
 	const goldenHashes = [
-		[80, 12345, "2f32a24dcbfe74a3db2f48aeb4b0ba8297822ea32829c617c07256e7e0a8df50"],
-		[20, 42, "1cb245596c9c4e7db548d17b101e518368a60232b6806c1e5c6e513c32e4c5a6"],
+		[80, 12345, "338c24a57d4cde79000edcb0cca3c95a9cafb5daaa1093f992da78b9e9c4ed25"],
+		[20, 42, "ea6e78e63e987181460b7290f6154e4cb2f5ced8a905a6ecc30ea45347c8eebe"],
 	];
 	for (const [poleToPoleCells, seed, expected] of goldenHashes) {
 		const world = createGlobeMap({ poleToPoleCells, seed, radius: 10 });
