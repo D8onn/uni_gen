@@ -10,7 +10,7 @@ import {
 	summarizeGroups,
 	summarizeTraits,
 } from "../src/utility/ecology/population.js";
-import { createSimulation, SPECIES_PRESETS } from "../src/utility/ecology/simulation.js";
+import { createSimulation, PRODUCER_PRESETS } from "../src/utility/ecology/simulation.js";
 import { createSimulationController } from "../src/utility/ecology/simulationController.js";
 import { extractSimulationInput, worldFromSimulationInput } from "../src/utility/ecology/simulationInput.js";
 import {
@@ -22,7 +22,7 @@ import {
 import { createGlobeMap } from "../src/utility/planet/createGlobeMap.js";
 
 const CELLS = 20;
-const PARAMS = { seed: 7, founders: 60, species: "evolving", dispersal: 0.2, speed: 10 };
+const PARAMS = { seed: 7, founders: 60, producerPreset: "evolving", dispersal: 0.2, speed: 10 };
 
 const worlds = new Map();
 function worldFor(seed) {
@@ -48,10 +48,10 @@ function runTicks(params, chunks) {
 
 test("parameters default, parse, and round-trip through a query string", () => {
 	assert.deepEqual(parseSimulationParams("", { randomSeed: () => 99 }), { seed: 99, ...DEFAULT_SIMULATION_PARAMS });
-	const parsed = parseSimulationParams("?seed=12345&founders=250&species=neutral&dispersal=0.5&speed=40");
-	assert.deepEqual(parsed, { seed: 12345, founders: 250, species: "neutral", dispersal: 0.5, speed: 40 });
+	const parsed = parseSimulationParams("?seed=12345&founders=250&producerPreset=neutral&dispersal=0.5&speed=40");
+	assert.deepEqual(parsed, { seed: 12345, founders: 250, producerPreset: "neutral", dispersal: 0.5, speed: 40 });
 	assert.deepEqual(parseSimulationParams(toSearchParams(parsed)), parsed);
-	assert.equal(toSearchParams(parsed).toString(), "seed=12345&founders=250&species=neutral&dispersal=0.5&speed=40");
+	assert.equal(toSearchParams(parsed).toString(), "seed=12345&founders=250&producerPreset=neutral&dispersal=0.5&speed=40");
 });
 
 test("invalid parameters throw a RangeError naming the setting", () => {
@@ -62,7 +62,7 @@ test("invalid parameters throw a RangeError naming the setting", () => {
 		["founders=-1", /founders must be/],
 		["founders=100001", /founders must be/],
 		["founders=abc", /founders must be/],
-		["species=trees", /species must be/],
+		["producerPreset=trees", /producerPreset must be/],
 		["dispersal=1.5", /dispersal must be/],
 		["dispersal=nope", /dispersal must be/],
 		["speed=0", /speed must be/],
@@ -97,8 +97,8 @@ test("reset returns to tick 0 and replays the same run", () => {
 });
 
 test("species and dispersal settings reach the population", () => {
-	assert.equal(runTicks({ ...PARAMS, species: "evolving" }, [0]).summary.count, 60);
-	const neutral = runTicks({ ...PARAMS, species: "neutral", dispersal: 0 }, [40]).summary;
+	assert.equal(runTicks({ ...PARAMS, producerPreset: "evolving" }, [0]).summary.count, 60);
+	const neutral = runTicks({ ...PARAMS, producerPreset: "neutral", dispersal: 0 }, [40]).summary;
 	assert.equal(neutral.dispersals.total, 0);
 	assert.equal(neutral.traits.temperatureOptimum.sd, 0);
 	const evolving = runTicks(PARAMS, [40]).summary;
@@ -119,7 +119,7 @@ test("invalid parameters leave the running simulation unchanged", () => {
 
 test("a simulation on the extracted input matches one run directly on the world", () => {
 	const world = worldFor(PARAMS.seed);
-	const species = { ...SPECIES_PRESETS.evolving, dispersalChance: PARAMS.dispersal };
+	const species = { ...PRODUCER_PRESETS.evolving, dispersalChance: PARAMS.dispersal };
 	const habitat = createHabitat(world);
 	const population = createPopulation(world, { seed: PARAMS.seed, initialCount: PARAMS.founders, species });
 	stepPopulation(population, habitat, 40);
@@ -336,7 +336,7 @@ test("each snapshot's organism counts per cell match the summary and stay on lan
 
 test("inspecting a cell gives exactly what the habitat and population report for it, while ticks advance and cells empty", () => {
 	const world = worldFor(PARAMS.seed);
-	const species = { ...SPECIES_PRESETS.evolving, dispersalChance: PARAMS.dispersal };
+	const species = { ...PRODUCER_PRESETS.evolving, dispersalChance: PARAMS.dispersal };
 	const habitat = createHabitat(world);
 	const population = createPopulation(world, { seed: PARAMS.seed, initialCount: PARAMS.founders, species });
 	const simulation = createLoadedSimulation();
@@ -425,8 +425,8 @@ test("loading a new world stops the inspection", () => {
 test("each snapshot carries the cells' mean traits, dispersal regions, and how traits diverge between regions", () => {
 	// A larger world than the others, because it needs several land regions that organisms occupy.
 	const world = createGlobeMap({ poleToPoleCells: 40, seed: 7 });
-	const params = { seed: 7, founders: 200, species: "evolving", dispersal: 0.15, speed: 10 };
-	const species = { ...SPECIES_PRESETS.evolving, dispersalChance: params.dispersal };
+	const params = { seed: 7, founders: 200, producerPreset: "evolving", dispersal: 0.15, speed: 10 };
+	const species = { ...PRODUCER_PRESETS.evolving, dispersalChance: params.dispersal };
 	const habitat = createHabitat(world);
 	const population = createPopulation(world, { seed: params.seed, initialCount: params.founders, species });
 	const simulation = createSimulation();

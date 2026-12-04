@@ -15,9 +15,9 @@ import {
 	effectiveSettings,
 	MAX_FOUNDERS,
 	MAX_SPEED,
-	refillForSpecies,
-	SPECIES_NAMES,
+	PRODUCER_PRESET_NAMES,
 	readableQuery,
+	refillForPreset,
 	toSearchParams,
 	validateSimulationParams,
 } from "../utility/ecology/simulationParams.js";
@@ -67,8 +67,9 @@ function sum(values) {
  */
 export function createSimulationPanel({ client, params, planet, views }) {
 	const tracker = createApplyTracker(params);
-	let lastUrlQuery = readableQuery(toSearchParams(params)); // the page loads with this URL, so it is not rewritten until it changes
-	let shownSpecies = params.species; // the species whose defaults the advanced fields were last filled from
+	// The page loads with this URL, so it is not rewritten until it changes; an old link that says `species` is written again at the next Apply, under the new name.
+	let lastUrlQuery = new URLSearchParams(window.location.search).has("species") ? null : readableQuery(toSearchParams(params));
+	let shownPreset = params.producerPreset; // the producer preset whose defaults the advanced fields were last filled from
 	let running = false;
 	let loadRequestId = null; // the Load whose file the worker has not yet reported running
 	let stopRequestId = null; // the latest stop-condition request, whose rejection puts the applied condition back in the row
@@ -76,11 +77,11 @@ export function createSimulationPanel({ client, params, planet, views }) {
 	const inputs = {
 		seed: element("input", { type: "number", min: 0, max: 0xffffffff, step: 1, style: INPUT_STYLE }),
 		founders: element("input", { type: "number", min: 0, max: MAX_FOUNDERS, step: 1, style: INPUT_STYLE }),
-		species: element("select", { style: INPUT_STYLE }, SPECIES_NAMES.map((name) => element("option", { value: name, text: name }))),
+		producerPreset: element("select", { style: INPUT_STYLE }, PRODUCER_PRESET_NAMES.map((name) => element("option", { value: name, text: name }))),
 		dispersal: element("input", { type: "number", min: 0, max: 1, step: "any", style: INPUT_STYLE }),
 		speed: element("input", { type: "number", min: 1, max: MAX_SPEED, step: 1, style: INPUT_STYLE }),
 	};
-	const labels = { seed: "Seed", founders: "Founders", species: "Species", dispersal: "Dispersal", speed: "Ticks/sec" };
+	const labels = { seed: "Seed", founders: "Founders", producerPreset: "Producer preset", dispersal: "Dispersal", speed: "Ticks/sec" };
 	const fields = Object.entries(inputs).map(([name, input]) =>
 		element("label", { style: FIELD_STYLE }, [element("span", { text: labels[name] }), input])
 	);
@@ -235,7 +236,7 @@ export function createSimulationPanel({ client, params, planet, views }) {
 		showAdvanced(effectiveSettings(values));
 		showStop(values);
 		if (drawStart) startArea.show(values.start);
-		shownSpecies = values.species;
+		shownPreset = values.producerPreset;
 	}
 
 	// The row's condition; a blank stopAt is left undefined so validation names it.
@@ -249,7 +250,7 @@ export function createSimulationPanel({ client, params, planet, views }) {
 		const entered = {};
 		for (const [name, input] of Object.entries(inputs)) {
 			if (input.value.trim() === "") throw new RangeError(`${labels[name]} must not be empty.`);
-			entered[name] = name === "species" ? input.value : Number(input.value);
+			entered[name] = name === "producerPreset" ? input.value : Number(input.value);
 		}
 		for (const { name, label } of ADVANCED_SETTINGS) {
 			const { value } = advancedInputs[name];
@@ -290,11 +291,11 @@ export function createSimulationPanel({ client, params, planet, views }) {
 		});
 	});
 	inputs.seed.addEventListener("change", () => startArea.clear()); // the area belongs to one seed's globe
-	// Choosing a species fills the advanced settings whose default depends on the species with its defaults, without applying them.
-	inputs.species.addEventListener("change", () => {
+	// Choosing a producer preset fills the advanced settings whose default depends on the preset with its defaults, without applying them.
+	inputs.producerPreset.addEventListener("change", () => {
 		const shown = Object.fromEntries(Object.entries(advancedInputs).map(([name, input]) => [name, input.value]));
-		showAdvanced(refillForSpecies(shown, shownSpecies, inputs.species.value));
-		shownSpecies = inputs.species.value;
+		showAdvanced(refillForPreset(shown, shownPreset, inputs.producerPreset.value));
+		shownPreset = inputs.producerPreset.value;
 	});
 	resetButton.addEventListener("click", () => {
 		showParams(tracker.resetTarget());

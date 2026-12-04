@@ -383,7 +383,7 @@ test("the simulation reports the current seasonal conditions in its snapshots an
 	const create = (extra) => {
 		const simulation = createSimulation();
 		simulation.setWorld(structuredClone(extractSimulationInput(world)));
-		simulation.configure({ seed: 5, founders: 30, species: "evolving", dispersal: 0.1, speed: 10, ...extra });
+		simulation.configure({ seed: 5, founders: 30, producerPreset: "evolving", dispersal: 0.1, speed: 10, ...extra });
 		return simulation;
 	};
 	const tilted = create({ axialTilt: 23.4, yearDays: YEAR_DAYS });

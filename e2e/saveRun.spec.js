@@ -8,7 +8,7 @@ const fileInput = (page) => page.locator("input[type=file]");
 
 test("Save run downloads the run, Load run restores it paused with its settings, and a wrong file changes nothing", async ({ page, context }) => {
 	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-	const errors = await openApp(page, "?seed=42&founders=300&species=evolving&dispersal=0.1&speed=10");
+	const errors = await openApp(page, "?seed=42&founders=300&producerPreset=evolving&dispersal=0.1&speed=10");
 	for (let step = 0; step < 12; step++) await button(page, "Step").click();
 	await expect.poll(() => readTick(page)).toBe(12);
 	const organisms = await readNumber(stats(page), "Organisms");
@@ -50,7 +50,7 @@ test("Save run downloads the run, Load run restores it paused with its settings,
 });
 
 test("Load run keeps the inspector, a selected marker group and the hover tooltip working", async ({ page }) => {
-	const errors = await openApp(page, "?seed=42&founders=300&species=evolving&dispersal=0.1&speed=10");
+	const errors = await openApp(page, "?seed=42&founders=300&producerPreset=evolving&dispersal=0.1&speed=10");
 	const cellId = 4000;
 	const tooltip = page.getByRole("tooltip");
 	for (let step = 0; step < 12; step++) await button(page, "Step").click();

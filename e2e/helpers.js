@@ -17,7 +17,7 @@ export async function openApp(page, query = "?seed=42&founders=300&speed=10") {
 
 export const stats = (page) => page.locator("pre", { hasText: "Tick" });
 export const inspector = (page) => page.locator("section", { has: page.getByRole("button", { name: "Close" }) });
-export const field = (page, name) => page.getByRole(name === "Species" ? "combobox" : "spinbutton", { name, exact: true });
+export const field = (page, name) => page.getByRole(name === "Producer preset" ? "combobox" : "spinbutton", { name, exact: true });
 
 /** The number after `label` in the element's text, for example the tick in `Tick        12 (9.8/s)`. */
 export async function readNumber(locator, label) {

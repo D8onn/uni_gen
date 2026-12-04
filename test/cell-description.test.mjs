@@ -6,7 +6,7 @@ import { extractSimulationInput } from "../src/utility/ecology/simulationInput.j
 import { createGlobeMap } from "../src/utility/planet/createGlobeMap.js";
 
 const world = createGlobeMap({ poleToPoleCells: 20, seed: 7, radius: 10 });
-const params = { seed: 7, founders: 120, species: "evolving", dispersal: 0.2, speed: 10 };
+const params = { seed: 7, founders: 120, producerPreset: "evolving", dispersal: 0.2, speed: 10 };
 const simulation = createSimulation();
 simulation.setWorld(extractSimulationInput(world));
 simulation.configure(params);

@@ -55,10 +55,10 @@ function createReference(params) {
 }
 
 const RUNS = [
-	{ seed: 11, founders: 300, species: "evolving", dispersal: 0.3, speed: 10 },
-	{ seed: 11, founders: 200, species: "neutral", dispersal: 0, speed: 10 },
-	{ seed: 11, founders: 250, species: "evolving", dispersal: 0.1, speed: 10, axialTilt: 23, yearDays: 40 },
-	{ seed: 11, founders: 0, species: "evolving", dispersal: 0.1, speed: 10 },
+	{ seed: 11, founders: 300, producerPreset: "evolving", dispersal: 0.3, speed: 10 },
+	{ seed: 11, founders: 200, producerPreset: "neutral", dispersal: 0, speed: 10 },
+	{ seed: 11, founders: 250, producerPreset: "evolving", dispersal: 0.1, speed: 10, axialTilt: 23, yearDays: 40 },
+	{ seed: 11, founders: 0, producerPreset: "evolving", dispersal: 0.1, speed: 10 },
 ];
 
 test("a snapshot has exactly the content it had before it was made cheaper, over a run, down to the last bit", () => {
