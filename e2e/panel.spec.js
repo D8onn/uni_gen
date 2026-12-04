@@ -63,11 +63,39 @@ test("Apply restarts with the entered settings and writes them to the URL", asyn
 	expect(errors).toEqual([]);
 });
 
-test("an old link with species= loads as the producer preset, and Apply writes producerPreset in its place", async ({ page }) => {
+test("consumers: the panel shows the count, Apply writes consumers to the URL only when above 0", async ({ page }) => {
+	const errors = await openApp(page, "?seed=42&founders=300&consumers=30&consumerGrazing=0.05&speed=10");
+	await expect(field(page, "Consumers")).toHaveValue("30");
+	await expect(stats(page)).toContainText("Consumers   30");
+	await page.getByText("Advanced", { exact: true }).click();
+	await expect(field(page, "Grazing")).toHaveValue("0.05");
+	await expect(field(page, "Upkeep")).toHaveValue("0.005");
+	await button(page, "Step").click();
+	await expect.poll(() => readTick(page)).toBe(1);
+
+	await field(page, "Consumers").fill("0");
+	await button(page, "Apply").click();
+	await expect.poll(() => new URL(page.url()).searchParams.get("consumers")).toBe(null);
+	expect(new URL(page.url()).searchParams.get("consumerGrazing")).toBe("0.05");
+	await expect(stats(page)).toContainText("Organisms   300");
+	await expect(stats(page)).not.toContainText("Consumers");
+
+	await field(page, "Consumers").fill("25");
+	await button(page, "Apply").click();
+	await expect.poll(() => new URL(page.url()).searchParams.get("consumers")).toBe("25");
+	await expect(stats(page)).toContainText("Consumers   25");
+	await expect(field(page, "Consumers")).toHaveValue("25");
+
+	await field(page, "Consumers").fill("-1");
+	await button(page, "Apply").click();
+	await expect(page.getByRole("alert")).toContainText("consumers must be an integer");
+	expect(errors).toEqual([]);
+});
+
+test("an old link with species= loads as the producer preset, and the page writes producerPreset in its place at the first snapshot", async ({ page }) => {
 	const errors = await openApp(page, "?seed=42&founders=40&species=neutral&dispersal=0.25&speed=20");
 	await expect(field(page, "Producer preset")).toHaveValue("neutral");
 	await expect(field(page, "Founders")).toHaveValue("40");
-	await button(page, "Apply").click();
 	await expect.poll(() => new URL(page.url()).searchParams.toString()).toBe("seed=42&founders=40&producerPreset=neutral&dispersal=0.25&speed=20");
 	expect(errors).toEqual([]);
 });

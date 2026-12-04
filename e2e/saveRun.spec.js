@@ -21,7 +21,7 @@ test("Save run downloads the run, Load run restores it paused with its settings,
 	const [download] = await Promise.all([page.waitForEvent("download"), button(page, "Save run").click()]);
 	expect(download.suggestedFilename()).toBe("uni-gen-run-seed42-tick12.json");
 	const text = await readFile(await download.path(), "utf8");
-	expect(JSON.parse(text)).toMatchObject({ format: "uni_gen-run", version: 1, seed: 42, tick: 12 });
+	expect(JSON.parse(text)).toMatchObject({ format: "uni_gen-run", version: 2, seed: 42, tick: 12 });
 
 	await field(page, "Founders").fill("40");
 	await button(page, "Apply").click(); // a different run, back at tick 0
@@ -37,7 +37,7 @@ test("Save run downloads the run, Load run restores it paused with its settings,
 
 	for (const [name, edit, message] of [
 		["other.json", (file) => ({ ...file, seed: 7 }), /saved for seed 7/],
-		["future.json", (file) => ({ ...file, version: 2 }), /version 2/],
+		["future.json", (file) => ({ ...file, version: 3 }), /version 3/],
 		["broken.json", () => "{ not json", /not valid JSON/],
 	]) {
 		const contents = typeof edit(JSON.parse(text)) === "string" ? edit() : JSON.stringify(edit(JSON.parse(text)));
