@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createHabitat, DEFAULT_RESOURCE_RATES, LIMIT_KINDS } from "../src/utility/ecology/habitat.js";
 import { DEFAULT_SEASON } from "../src/utility/ecology/seasons.js";
-import { createPopulation, DEFAULT_PRODUCER, getPopulationSummary, SPECIES_KINDS, stepPopulation } from "../src/utility/ecology/population.js";
+import { CONSUMER_KINDS, createCommunity, createPopulation, DEFAULT_CONSUMER, DEFAULT_PRODUCER, getPopulationSummary, SPECIES_KINDS, stepPopulation } from "../src/utility/ecology/population.js";
 import { createSimulation } from "../src/utility/ecology/simulation.js";
 import { createSimulationController } from "../src/utility/ecology/simulationController.js";
 import { extractSimulationInput } from "../src/utility/ecology/simulationInput.js";
@@ -36,10 +36,11 @@ function runTicks(params, ticks) {
 	simulation.step(ticks);
 	return simulation.snapshot();
 }
-const nonDefault = (setting) => ({ count: 7, fraction: 0.37, degrees: 23.4 })[setting.kind] ?? 3.5;
+// A value that is not the default and that the cross-checks accept (a consumer's offspring energy must stay below its reproduction energy).
+const nonDefault = (setting) => (setting.name === "consumerOffspring" ? 0.25 : ({ count: 7, fraction: 0.37, degrees: 23.4 })[setting.kind] ?? 3.5);
 
 test("advanced settings parse from the URL and round-trip through the canonical query string", () => {
-	assert.equal(ADVANCED_SETTINGS.length, 14);
+	assert.equal(ADVANCED_SETTINGS.length, 20);
 	for (const setting of ADVANCED_SETTINGS) {
 		const value = nonDefault(setting);
 		const parsed = parseSimulationParams(`?${QUERY}&${setting.name}=${value}`);
@@ -79,6 +80,12 @@ test("defaults come from the species preset and the habitat rates", () => {
 		growthRate: 0.4,
 		maintenance: 0.05,
 		maxPerCell: 50,
+		consumerGrazing: 0.02,
+		consumerEfficiency: 0.5,
+		consumerUpkeep: 0.005,
+		consumerReproduction: 1,
+		consumerOffspring: 0.5,
+		consumerMaxAge: 300,
 		waterRegeneration: 0.1,
 		waterSpread: 0.3,
 		nutrientRegeneration: 0.02,
@@ -104,6 +111,15 @@ test("invalid advanced settings throw a RangeError naming the setting", () => {
 		["yearDays=0", /^yearDays must be a positive integer\.$/],
 		["yearDays=12.5", /^yearDays must be a positive integer\.$/],
 		["yearDays=", /^yearDays must not be empty\.$/],
+		["consumerGrazing=1.5", /^consumerGrazing must be a number from 0 to 1\.$/],
+		["consumerEfficiency=-1", /^consumerEfficiency must be a non-negative number\.$/],
+		["consumerMaxAge=0", /^consumerMaxAge must be a positive integer\.$/],
+		["consumerOffspring=0", /^consumerOffspring must be above 0 and below the energy at which a consumer reproduces\.$/],
+		["consumerOffspring=1", /^consumerOffspring must be above 0/],
+		["consumerReproduction=0.5", /^consumerOffspring must be above 0/],
+		["consumers=-1", /^consumers must be an integer from 0 to 100000\.$/],
+		["consumers=2.5", /^consumers must be an integer from 0 to 100000\.$/],
+		["consumers=", /^consumers must not be empty\.$/],
 	];
 	for (const [query, pattern] of invalid) {
 		assert.throws(() => parseSimulationParams(`?${QUERY}&${query}`), (error) => error instanceof RangeError && pattern.test(error.message), query);
@@ -124,6 +140,9 @@ test("the settings table agrees with the library's own names, defaults, and limi
 			for (const species of Object.keys(PRODUCER_PRESETS)) {
 				assert.equal(defaultFor(setting, species), { ...DEFAULT_PRODUCER, ...PRODUCER_PRESETS[species] }[setting.name]);
 			}
+		} else if (setting.group === "consumer") {
+			assert.equal(setting.kind, CONSUMER_KINDS[setting.path[0]], setting.name);
+			assert.equal(defaultFor(setting, "evolving"), DEFAULT_CONSUMER[setting.path[0]]);
 		} else if (setting.group === "season") {
 			assert.equal(defaultFor(setting, "evolving"), DEFAULT_SEASON[setting.name]);
 		} else {
@@ -140,11 +159,11 @@ test("the settings table agrees with the library's own names, defaults, and limi
 					return false;
 				}
 			})();
-			const { species, rates, season } = resolveRun({ ...BASE, [setting.name]: value });
+			const { species, consumer, rates, season } = resolveRun({ ...BASE, [setting.name]: value });
 			const libraryAccepts = (() => {
 				try {
 					createHabitat(world, rates, season);
-					createPopulation(world, { seed: 1, initialCount: 0, species });
+					createCommunity(world, { seed: 1, members: [{ species }, { kind: "consumer", species: consumer }] });
 					return true;
 				} catch (error) {
 					assert.ok(error instanceof RangeError);
@@ -160,10 +179,12 @@ test("advanced settings reach the species and the habitat", () => {
 	const params = validateSimulationParams({ ...BASE, ...ADVANCED });
 	assert.deepEqual(resolveRun(params), {
 		species: { ...PRODUCER_PRESETS.evolving, dispersalChance: 0.2, selectionStrength: 1, mutationRate: 0.3, maxPerCell: 20 },
+		consumer: {},
 		rates: { water: { regeneration: 0.2 }, nutrients: { spread: 0.1 } },
 		season: {},
 	});
-	assert.deepEqual(resolveRun(BASE), { species: { ...PRODUCER_PRESETS.evolving, dispersalChance: 0.2 }, rates: {}, season: {} });
+	assert.deepEqual(resolveRun(BASE), { species: { ...PRODUCER_PRESETS.evolving, dispersalChance: 0.2 }, consumer: {}, rates: {}, season: {} });
+	assert.deepEqual(resolveRun({ ...BASE, consumerGrazing: 0.05, consumerMaxAge: 120 }).consumer, { grazing: 0.05, maxAge: 120 });
 	assert.deepEqual(resolveRun({ ...BASE, axialTilt: 23.4, yearDays: 20 }).season, { axialTilt: 23.4, yearDays: 20 });
 
 	const run = resolveRun(params);
@@ -276,6 +297,12 @@ test("limit kinds are pinned by literal values", () => {
 		growthRate: "fraction",
 		maintenance: "fraction",
 		maxPerCell: "count",
+		consumerGrazing: "fraction",
+		consumerEfficiency: "nonNegative",
+		consumerUpkeep: "nonNegative",
+		consumerReproduction: "nonNegative",
+		consumerOffspring: "nonNegative",
+		consumerMaxAge: "count",
 		waterRegeneration: "fraction",
 		waterSpread: "fraction",
 		nutrientRegeneration: "fraction",
@@ -295,6 +322,14 @@ test("limit kinds are pinned by literal values", () => {
 		maxAge: "count",
 		maxPerCell: "count",
 		maxOrganisms: "count",
+	});
+	assert.deepEqual(CONSUMER_KINDS, {
+		grazing: "fraction",
+		efficiency: "nonNegative",
+		upkeep: "nonNegative",
+		reproductionEnergy: "nonNegative",
+		offspringEnergy: "nonNegative",
+		maxAge: "count",
 	});
 	const libraryAccepts = (overrides) => {
 		try {
@@ -325,6 +360,12 @@ test("a species change keeps species-independent values", () => {
 		growthRate: "0.4",
 		maintenance: "0.05",
 		maxPerCell: "40",
+		consumerGrazing: "0.02",
+		consumerEfficiency: "0.5",
+		consumerUpkeep: "0.005",
+		consumerReproduction: "1",
+		consumerOffspring: "0.5",
+		consumerMaxAge: "300",
 		waterRegeneration: "0.1",
 		waterSpread: "0.5",
 		nutrientRegeneration: "0.02",

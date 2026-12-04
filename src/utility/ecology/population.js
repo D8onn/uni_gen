@@ -35,6 +35,26 @@ export const EVOLVING_PRODUCER = {
 };
 export const DEATH_CAUSES = ["starvation", "oldAge", "mortality"];
 
+// A consumer eats `grazing` of its cell's producer biomass per tick (the cell's consumers share it), turns `efficiency` energy per unit of biomass eaten into energy, pays `upkeep` a tick,
+// and at `reproductionEnergy` gives a child `offspringEnergy` of its own; consumers move nowhere and have no random mortality. Energy is in the units of biomass.
+export const DEFAULT_CONSUMER = {
+	grazing: 0.02,
+	efficiency: 0.5,
+	upkeep: 0.005,
+	reproductionEnergy: 1,
+	offspringEnergy: 0.5,
+	maxAge: 300,
+};
+export const CONSUMER_KINDS = {
+	grazing: "fraction",
+	efficiency: "nonNegative",
+	upkeep: "nonNegative",
+	reproductionEnergy: "nonNegative",
+	offspringEnergy: "nonNegative",
+	maxAge: "count",
+};
+export const ORGANISM_KINDS = ["producer", "consumer"];
+
 // The limit kind (see `LIMIT_KINDS` in habitat.js) of each single-number species parameter; founder trait values are fractions.
 export const SPECIES_KINDS = {
 	growthRate: "fraction",
@@ -93,6 +113,24 @@ function resolveSpecies(overrides) {
 	return species;
 }
 
+// The message when a consumer's energy settings make no sense (a child must start with some energy, and the parent must still have some left), else null.
+export function consumerThresholdProblem({ reproductionEnergy, offspringEnergy }) {
+	return offspringEnergy > 0 && offspringEnergy < reproductionEnergy ? null : "Consumer offspring energy must be above 0 and below the energy at which a consumer reproduces.";
+}
+
+function resolveConsumer(overrides) {
+	for (const name of Object.keys(overrides)) {
+		if (!(name in DEFAULT_CONSUMER)) throw new RangeError(`Unknown consumer parameter: ${name}.`);
+	}
+	const species = { ...DEFAULT_CONSUMER, ...overrides };
+	for (const [name, kind] of Object.entries(CONSUMER_KINDS)) {
+		if (!isWithinLimit(kind, species[name])) throw new RangeError(`Consumer ${name} must ${describeLimit(kind)}.`);
+	}
+	const problem = consumerThresholdProblem(species);
+	if (problem !== null) throw new RangeError(problem);
+	return species;
+}
+
 function emptyTally() {
 	return { births: 0, deaths: Object.fromEntries(DEATH_CAUSES.map((cause) => [cause, 0])) };
 }
@@ -125,19 +163,26 @@ function startCells(world, habitable, placement) {
 const communityOf = new WeakMap();
 
 /**
- * A community is one population per species on one world, `{ seed, tick, nextId, maxPerCell, maxOrganisms, habitable, view, populations }`, made by `createCommunity` and stepped by `stepCommunity`.
- * A population is the organisms of one species with that species' parameters (`species`), tallies and dispersal counts; an organism's species is the population it is in, and organisms carry no species field.
+ * A community is one population per species on one world, `{ seed, tick, nextId, maxPerCell, maxOrganisms, habitable, views, populations }`, made by `createCommunity` and stepped by `stepCommunity`.
+ * A population is the organisms of one species with that species' parameters (`species`), tallies and dispersal counts, and its `kind`: a `"producer"` (an organism is `{ id, cellId, biomass, age, parentId, traits }`)
+ * or a `"consumer"` (`{ id, cellId, energy, age, parentId }`); an organism's species is the population it is in, and organisms carry no species field.
  * `populations` is in species-index order, which never changes. The species share what the community owns:
  * - `seed` and the founder stream: one seeded stream places every founder, populations in order, so a one-species community draws exactly what `createPopulation` always has;
  * - `nextId`: one counter, so organism ids are unique across the community and the per-organism random streams of two species never coincide;
- * - `maxPerCell` and `maxOrganisms`: one cap per cell and one on the whole community, which every species' offspring are admitted against (earlier populations first, then in parent-id order);
- * - `view`: the cell view at the start of the latest tick (see `getCellView`), the producers per cell that a consumer reads in that tick;
+ * - `maxPerCell` and `maxOrganisms`: one cap per cell and one on the whole community, plain properties set when the community is made (from the first species) and read by every species, which all offspring are admitted against (earlier populations first, then in parent-id order);
+ * - `views`: one cell view per species, indexed like `populations`, as they were at the start of the latest tick (see `getCellViews`);
  * - `tick` and `habitable` (which cells are land), which each population also reads.
- * Each tick builds the view and feeds every species, then grows, kills and reproduces them in population order, admits all offspring against the shared caps, and steps the habitat once.
+ * A tick runs in this order. (1) The views are built, one per species, before anything changes. (2) The consumer species, if any, acts: it grazes the producers in its cells, reading the producer views, and its organisms gain energy, pay upkeep, age, and die or are marked to reproduce.
+ * (3) The producers feed from the habitat's stocks, grow, die and are marked to reproduce, on the biomass that is left after grazing, in population order. (4) All offspring are admitted against the shared caps in population order, parents in id order.
+ * (5) The habitat steps once. Nothing in a tick depends on the order of organisms within a species except the order of ids, and a consumer species uses no random draws.
+ * Grazing: a cell's consumers together eat `grazing` of the cell's producer biomass at the start of the tick (summed over the producer species), each an equal share; every producer in the cell gives up `grazing` of its own biomass, so what is taken is in proportion to biomass.
+ * A consumer then gains `efficiency` energy per unit eaten and pays `upkeep`; it dies at energy 0 or less (`starvation`) or at age `maxAge` (`oldAge`); a survivor with at least `reproductionEnergy` gives a child in its own cell `offspringEnergy` of its energy
+ * if the cell and community caps admit it. Consumers do not move, so grazing never leaves a cell.
  *
- * Places each species' founders and returns the community. `members` has one entry per species, `{ initialCount, species, placement }` as `createPopulation` takes them
- * (`species` being overrides of `DEFAULT_PRODUCER`); founders go on seeded random land cells (biome other than "Water"), or, with `placement` (an array of cell ids), only on those land cells,
- * never more than `maxPerCell` per cell in all. `maxPerCell` and `maxOrganisms` default to the first species' values; a member that sets either to another value throws a RangeError.
+ * Places each species' founders and returns the community. `members` has one entry per species, `{ kind, initialCount, species, placement }` as `createPopulation` takes them (`kind` is `"producer"` by default, and the first member must be a producer;
+ * `species` being overrides of `DEFAULT_PRODUCER` or, for a consumer, `DEFAULT_CONSUMER`); founders go on seeded random land cells (biome other than "Water"), or, with `placement` (an array of cell ids), only on those land cells,
+ * never more than `maxPerCell` per cell in all. A consumer member without `placement` starts on the cells that hold a producer; there is at most one consumer member and it comes after every producer member.
+ * A founder consumer starts with `offspringEnergy`. `maxPerCell` and `maxOrganisms` default to the first species' values; a member that sets either to another value throws a RangeError.
  * Throws a RangeError for a bad seed, parameter, count, or placement; from the second species on the message names the species by index.
  */
 export function createCommunity(world, { seed = 1, members = [{}], maxPerCell, maxOrganisms } = {}) {
@@ -145,9 +190,15 @@ export function createCommunity(world, { seed = 1, members = [{}], maxPerCell, m
 		throw new RangeError("seed must be an unsigned 32-bit integer.");
 	}
 	if (!Array.isArray(members) || members.length === 0) throw new RangeError("A community needs at least one species.");
+	const kinds = members.map(({ kind = "producer" }) => kind);
+	if (kinds.some((kind) => !ORGANISM_KINDS.includes(kind))) throw new RangeError(`A species' kind must be one of: ${ORGANISM_KINDS.join(", ")}.`);
+	if (kinds[0] !== "producer") throw new RangeError("The first species must be a producer.");
+	if (kinds.filter((kind) => kind === "consumer").length > 1) throw new RangeError("A community has at most one consumer species.");
+	if (kinds.lastIndexOf("producer") > (kinds.includes("consumer") ? kinds.indexOf("consumer") : Infinity)) throw new RangeError("The consumer species must come after every producer species.");
 	const first = resolveSpecies(members[0].species ?? {});
 	const caps = { maxPerCell: maxPerCell ?? first.maxPerCell, maxOrganisms: maxOrganisms ?? first.maxOrganisms };
 	const resolved = members.map(({ species = {} }, index) => {
+		if (kinds[index] === "consumer") return resolveConsumer(species);
 		for (const [name, cap] of Object.entries(caps)) {
 			if (species[name] !== undefined && species[name] !== cap) {
 				const which = index === 0 ? "The first species" : `Species ${index}`;
@@ -162,13 +213,15 @@ export function createCommunity(world, { seed = 1, members = [{}], maxPerCell, m
 	const organisms = members.map(() => []);
 	let nextId = 0;
 	members.forEach(({ initialCount = 0, placement }, index) => {
-		const landCellIds = startCells(world, habitable, placement);
-		const which = index === 0 ? "" : `Species ${index}: `;
+		const consumer = kinds[index] === "consumer";
+		// Consumers without a placement start where the producers placed so far stand.
+		const landCellIds = consumer && placement === undefined ? [...cellCounts.keys()].sort((a, b) => a - b) : startCells(world, habitable, placement);
+		const which = consumer ? "Consumers: " : index === 0 ? "" : `Species ${index}: `;
 		let free = 0;
 		for (const cellId of landCellIds) free += caps.maxPerCell - (cellCounts.get(cellId) ?? 0);
 		const room = Math.min(caps.maxOrganisms - nextId, free);
 		if (!Number.isInteger(initialCount) || initialCount < 0 || initialCount > room) {
-			const area = placement === undefined ? "" : ` (the start area has ${landCellIds.length} cells of at most ${caps.maxPerCell}; draw a larger area or lower the founders)`;
+			const area = placement === undefined ? (consumer ? " (consumers start on the cells that hold a producer; there are none, or they are full)" : "") : ` (the start area has ${landCellIds.length} cells of at most ${caps.maxPerCell}; draw a larger area or lower the founders)`;
 			throw new RangeError(`${which}initialCount must be an integer from 0 to ${room}${area}.`);
 		}
 		while (organisms[index].length < initialCount) {
@@ -176,20 +229,18 @@ export function createCommunity(world, { seed = 1, members = [{}], maxPerCell, m
 			const count = cellCounts.get(cellId) ?? 0;
 			if (count >= caps.maxPerCell) continue;
 			cellCounts.set(cellId, count + 1);
-			organisms[index].push({
-				id: nextId++,
-				cellId,
-				biomass: resolved[index].offspringBiomass,
-				age: 0,
-				parentId: null,
-				traits: { ...resolved[index].founderTraits },
-			});
+			organisms[index].push(
+				consumer
+					? { id: nextId++, cellId, energy: resolved[index].offspringEnergy, age: 0, parentId: null }
+					: { id: nextId++, cellId, biomass: resolved[index].offspringBiomass, age: 0, parentId: null, traits: { ...resolved[index].founderTraits } }
+			);
 		}
 	});
-	const community = { seed, tick: 0, nextId, habitable, view: null, populations: [] };
+	const community = { seed, tick: 0, nextId, maxPerCell: caps.maxPerCell, maxOrganisms: caps.maxOrganisms, habitable, views: null, populations: [] };
 	community.populations = resolved.map((species, index) => {
 		// `tick` and `nextId` are the community's, read and set through the population, so a one-species community's population looks as `createPopulation` always returned it.
 		const population = {
+			kind: kinds[index],
 			seed,
 			get tick() {
 				return community.tick;
@@ -213,16 +264,7 @@ export function createCommunity(world, { seed = 1, members = [{}], maxPerCell, m
 		communityOf.set(population, community);
 		return population;
 	});
-	return withSharedCaps(community);
-}
-
-// The caps are the first species' parameters (so `population.species.maxPerCell` stays the one place to read or set them), and every species is checked against them when created.
-function withSharedCaps(community) {
-	Object.defineProperties(community, {
-		maxPerCell: { enumerable: true, get: () => community.populations[0].species.maxPerCell },
-		maxOrganisms: { enumerable: true, get: () => community.populations[0].species.maxOrganisms },
-	});
-	community.view = getCellView(community);
+	community.views = getCellViews(community);
 	return community;
 }
 
@@ -233,12 +275,13 @@ export function createPopulation(world, { seed = 1, initialCount = 0, species = 
 
 /**
  * The community a population belongs to. A population that was not made by `createCommunity` or `createPopulation` (one read back from JSON, say) is a one-species community
- * of its own: its `tick` and `nextId` are the community's, and the first call makes that community and keeps it for the population.
+ * of its own: its `tick` and `nextId` are the community's, its caps are its species' `maxPerCell` and `maxOrganisms` as they are when the first call makes that community, and the community is kept for the population.
+ * One population of a community of several species cannot stand for it: its `nextId` is the community's, so restoring the species one by one would give each its own counter and mint the same ids. Restore a whole community (see `restoreCommunity` in runFile.js).
  */
 export function getCommunity(population) {
 	let community = communityOf.get(population);
 	if (community === undefined) {
-		community = withSharedCaps({
+		community = {
 			seed: population.seed,
 			get tick() {
 				return population.tick;
@@ -252,10 +295,13 @@ export function getCommunity(population) {
 			set nextId(value) {
 				population.nextId = value;
 			},
+			maxPerCell: population.species.maxPerCell,
+			maxOrganisms: population.species.maxOrganisms,
 			habitable: population.habitable,
-			view: null,
+			views: null,
 			populations: [population],
-		});
+		};
+		community.views = getCellViews(community);
 		communityOf.set(population, community);
 	}
 	return community;
@@ -303,50 +349,105 @@ function offspringCell(population, habitat, cellId, random) {
 	return landNeighbors[Math.floor(random() * landNeighbors.length)];
 }
 
-// Per-cell scratch of one population, indexed by cell id: its biomass and organism count in each cell, and the cells it occupies in first-seen order.
+// Per-cell scratch of one population, indexed by cell id: its organisms' biomass (a producer's) or energy (a consumer's) and their count in each cell, and the cells it occupies in first-seen order.
 function scanCells(population) {
 	const cellCount = population.habitable.length;
-	const biomass = new Float64Array(cellCount);
+	const amount = new Float64Array(cellCount);
 	const count = new Int32Array(cellCount);
 	const occupied = [];
+	const consumer = population.kind === "consumer";
 	for (const organism of population.organisms) {
 		const { cellId } = organism;
 		if (count[cellId] === 0) occupied.push(cellId);
 		count[cellId] += 1;
-		biomass[cellId] += organism.biomass;
+		amount[cellId] += consumer ? organism.energy : organism.biomass;
 	}
-	return { biomass, count, occupied };
+	return consumer ? { energy: amount, count, occupied } : { biomass: amount, count, occupied };
 }
 
-// The sum of the scans' cell arrays (one scan's own arrays when there is only one, as no sum is needed).
-function viewOf(scans) {
-	if (scans.length === 1) return { biomass: scans[0].biomass, count: scans[0].count };
-	const biomass = new Float64Array(scans[0].biomass.length);
-	const count = new Int32Array(biomass.length);
-	for (const scan of scans) {
-		for (let cellId = 0; cellId < biomass.length; cellId++) {
-			biomass[cellId] += scan.biomass[cellId];
-			count[cellId] += scan.count[cellId];
-		}
-	}
-	return { biomass, count };
+// A scan without its list of occupied cells: a species' view.
+function viewOf({ occupied: _occupied, ...view }) {
+	return view;
 }
 
 /**
- * The community's producers per cell right now, as `{ biomass, count }`: a `Float64Array` of the biomass in each cell and an `Int32Array` of the organisms in it, summed over all
- * populations, indexed by cell id. Each tick builds it before any feeding and keeps it as `community.view`, so a consumer reads what was there at the start of the tick, however
- * the species before it have eaten, grown or died. A view is never changed after it is built (the next tick makes a new one), and it may share its arrays with the first population's scan.
+ * The community's species per cell right now, one entry per population in population order, each `{ biomass, count }` for a producer species or `{ energy, count }` for a consumer species:
+ * a `Float64Array` of the biomass (or energy) in each cell and an `Int32Array` of the organisms in it, indexed by cell id. Each tick builds the views before anything changes and keeps them as `community.views`,
+ * so the consumers read what the producers had at the start of the tick, however the species before them have eaten, grown or died. A view is never changed after it is built (the next tick makes new ones).
  */
-export function getCellView(community) {
-	return viewOf(community.populations.map(scanCells));
+export function getCellViews(community) {
+	return community.populations.map((population) => viewOf(scanCells(population)));
+}
+
+// The consumer phase of a tick, before the producers feed. `scans` are the tick-start scans. The cell's consumers share `grazing` of the cell's tick-start producer biomass, each an equal part,
+// and every producer in a cell with consumers gives up `grazing` of its own biomass. Then each consumer, in id order, gains energy for what it ate, pays upkeep, ages, and dies or is marked to reproduce (it reproduces deterministically).
+// Returns the consumers that survive, the ones that will bear a child, the tally of deaths, and the scans for the producers to feed from: the tick-start ones with the biomass of the grazed cells summed again
+// (in organism order, as a new scan would, so the same numbers), as copies, since the tick-start scans are the views and a view is never changed.
+function stepConsumers(populations, scans, index) {
+	const { species, organisms } = populations[index];
+	const tally = emptyTally();
+	const alive = [];
+	const willBear = [];
+	if (organisms.length === 0) return { tally, alive, willBear, scans };
+	const consumersPerCell = scans[index].count;
+	const producerAts = populations.flatMap(({ kind }, at) => (kind === "consumer" ? [] : [at]));
+	let producerBiomass = scans[producerAts[0]].biomass;
+	if (producerAts.length > 1) {
+		producerBiomass = new Float64Array(consumersPerCell.length);
+		for (const at of producerAts) for (let cellId = 0; cellId < producerBiomass.length; cellId++) producerBiomass[cellId] += scans[at].biomass[cellId];
+	}
+	const kept = 1 - species.grazing;
+	const grazed = scans.slice();
+	for (const at of producerAts) {
+		const biomass = scans[at].biomass.slice();
+		for (const cellId of scans[index].occupied) biomass[cellId] = 0;
+		grazed[at] = { ...scans[at], biomass };
+		for (const organism of populations[at].organisms) {
+			const { cellId } = organism;
+			if (consumersPerCell[cellId] === 0) continue;
+			organism.biomass *= kept;
+			biomass[cellId] += organism.biomass;
+		}
+	}
+	for (const organism of organisms) {
+		const eaten = (species.grazing * producerBiomass[organism.cellId]) / consumersPerCell[organism.cellId];
+		organism.energy += species.efficiency * eaten - species.upkeep;
+		organism.age += 1;
+		let cause = null;
+		if (organism.energy <= 0) cause = "starvation";
+		else if (organism.age >= species.maxAge) cause = "oldAge";
+		if (cause) {
+			tally.deaths[cause] += 1;
+			continue;
+		}
+		alive.push(organism);
+		if (organism.energy >= species.reproductionEnergy) willBear.push(organism);
+	}
+	return { tally, alive, willBear, scans: grazed };
 }
 
 function stepOnce(community, habitat) {
 	const { populations, habitable, seed, tick, maxPerCell, maxOrganisms } = community;
-	// Feeding comes first, for every species, from the cells' stocks as the tick finds them; cells are fed in first-seen order.
-	const scans = populations.map(scanCells);
-	community.view = viewOf(scans);
+	const tickStart = populations.map(scanCells);
+	community.views = tickStart.map(viewOf);
+	const tallies = [];
+	const survivors = [];
+	const parents = [];
+
+	// Consumers act first, reading the tick-start views; the producers then feed on the biomass grazing has left (without consumers nothing has changed, so the first scans stand).
+	const consumerIndex = populations.findIndex(({ kind }) => kind === "consumer");
+	let scans = tickStart;
+	if (consumerIndex >= 0) {
+		const { tally, alive, willBear, scans: grazed } = stepConsumers(populations, tickStart, consumerIndex);
+		tallies[consumerIndex] = tally;
+		survivors[consumerIndex] = alive;
+		parents[consumerIndex] = willBear;
+		scans = grazed;
+	}
+
+	// Feeding comes next, for every producer species, from the cells' stocks as the tick finds them; cells are fed in first-seen order.
 	const satisfactions = populations.map((population, index) => {
+		if (population.kind === "consumer") return null;
 		const satisfaction = new Float64Array(habitable.length);
 		for (const cellId of scans[index].occupied) {
 			satisfaction[cellId] = feedCell(habitat, cellId, scans[index].biomass[cellId], population.species.uptake);
@@ -354,10 +455,8 @@ function stepOnce(community, habitat) {
 		return satisfaction;
 	});
 
-	const tallies = [];
-	const survivors = [];
-	const parents = [];
 	populations.forEach((population, index) => {
+		if (population.kind === "consumer") return;
 		const { species } = population;
 		const satisfaction = satisfactions[index];
 		const tally = emptyTally();
@@ -385,12 +484,12 @@ function stepOnce(community, habitat) {
 				willBear.push({ parent: organism, random });
 			}
 		}
-		tallies.push(tally);
-		survivors.push(alive);
-		parents.push(willBear);
+		tallies[index] = tally;
+		survivors[index] = alive;
+		parents[index] = willBear;
 	});
 
-	// Offspring are admitted species by species, in parent-id order, while the cell and global caps allow (survivors of every species count against them); a full target falls back to the parent's cell.
+	// Offspring are admitted species by species, in parent-id order, while the cell and global caps allow (survivors of every species count against them); a full target falls back to the parent's cell, and a consumer's child is always in its parent's cell.
 	const cellCounts = new Int32Array(habitable.length);
 	let total = 0;
 	for (const alive of survivors) {
@@ -401,24 +500,35 @@ function stepOnce(community, habitat) {
 		const { species } = population;
 		const offspring = [];
 		let dispersed = 0;
-		for (const { parent, random } of parents[index]) {
-			const traits = inheritTraits(parent.traits, species, random);
-			let cellId = offspringCell(population, habitat, parent.cellId, random);
-			if (cellCounts[cellId] >= maxPerCell) cellId = parent.cellId;
-			const count = cellCounts[cellId];
-			if (count >= maxPerCell || total >= maxOrganisms) continue;
-			cellCounts[cellId] = count + 1;
-			total += 1;
-			parent.biomass -= species.offspringBiomass;
-			if (cellId !== parent.cellId) dispersed += 1;
-			offspring.push({
-				id: community.nextId++,
-				cellId,
-				biomass: species.offspringBiomass,
-				age: 0,
-				parentId: parent.id,
-				traits,
-			});
+		if (population.kind === "consumer") {
+			for (const parent of parents[index]) {
+				const count = cellCounts[parent.cellId];
+				if (count >= maxPerCell || total >= maxOrganisms) continue;
+				cellCounts[parent.cellId] = count + 1;
+				total += 1;
+				parent.energy -= species.offspringEnergy;
+				offspring.push({ id: community.nextId++, cellId: parent.cellId, energy: species.offspringEnergy, age: 0, parentId: parent.id });
+			}
+		} else {
+			for (const { parent, random } of parents[index]) {
+				const traits = inheritTraits(parent.traits, species, random);
+				let cellId = offspringCell(population, habitat, parent.cellId, random);
+				if (cellCounts[cellId] >= maxPerCell) cellId = parent.cellId;
+				const count = cellCounts[cellId];
+				if (count >= maxPerCell || total >= maxOrganisms) continue;
+				cellCounts[cellId] = count + 1;
+				total += 1;
+				parent.biomass -= species.offspringBiomass;
+				if (cellId !== parent.cellId) dispersed += 1;
+				offspring.push({
+					id: community.nextId++,
+					cellId,
+					biomass: species.offspringBiomass,
+					age: 0,
+					parentId: parent.id,
+					traits,
+				});
+			}
 		}
 		const tally = tallies[index];
 		tally.births = offspring.length;
@@ -464,6 +574,18 @@ export function getPopulationSummary(population) {
 		traits: summarizeTraits(organisms),
 		dispersals: { ...population.dispersals },
 	};
+}
+
+// A consumer population's counts: `{ count, totalEnergy, occupiedCells, lastTick, totals }`, with `lastTick` and `totals` as in `getPopulationSummary`.
+export function getConsumerSummary(population) {
+	const { organisms } = population;
+	let totalEnergy = 0;
+	const cells = new Set();
+	for (const { energy, cellId } of organisms) {
+		totalEnergy += energy;
+		cells.add(cellId);
+	}
+	return { count: organisms.length, totalEnergy, occupiedCells: cells.size, lastTick: copyTally(population.lastTick), totals: copyTally(population.totals) };
 }
 
 // Mean and population standard deviation of each trait, or null for an empty population.

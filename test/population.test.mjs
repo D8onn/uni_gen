@@ -8,6 +8,7 @@ import {
 	DEFAULT_PRODUCER,
 	getCellCounts,
 	getCellOrganisms,
+	getCommunity,
 	getPopulationSummary,
 	stepPopulation,
 } from "../src/utility/ecology/population.js";
@@ -178,7 +179,7 @@ test("the per-cell and global caps admit offspring in parent-id order, and only 
 	const full = setup(world, { initialCount: 2, species: { ...fertile, maxOrganisms: 3, maxPerCell: 1 } });
 	assert.notEqual(full.population.organisms[0].cellId, full.population.organisms[1].cellId);
 	for (const organism of full.population.organisms) organism.biomass = 0.9;
-	full.population.species.maxPerCell = 5;
+	getCommunity(full.population).maxPerCell = 5;
 	stepPopulation(full.population, full.habitat);
 	assert.deepEqual(full.population.organisms.map(({ parentId }) => parentId), [null, null, 0]);
 });
