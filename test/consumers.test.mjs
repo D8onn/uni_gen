@@ -198,8 +198,8 @@ test("founder consumers start on cells that hold a producer, or inside the start
 
 	const full = createCommunity(lineWorld(1), { maxPerCell: 4, members: [{ initialCount: 3 }, { kind: "consumer", initialCount: 1 }] });
 	assert.equal(full.populations[1].organisms.length, 1);
-	assert.throws(() => createCommunity(lineWorld(1), { maxPerCell: 4, members: [{ initialCount: 3 }, { kind: "consumer", initialCount: 2 }] }), { message: /^Consumers: initialCount must be an integer from 0 to 1/ });
-	assert.throws(() => createCommunity(world, { members: [{ initialCount: 0 }, { kind: "consumer", initialCount: 1 }] }), /Consumers: initialCount must be an integer from 0 to 0/);
+	assert.throws(() => createCommunity(lineWorld(1), { maxPerCell: 4, members: [{ initialCount: 3 }, { kind: "consumer", initialCount: 2 }] }), { message: /^Consumers must be an integer from 0 to 1 / });
+	assert.throws(() => createCommunity(world, { members: [{ initialCount: 0 }, { kind: "consumer", initialCount: 1 }] }), { message: /^Consumers must be an integer from 0 to 0 \(consumers start on cells that hold a producer at tick 0: 0 cells/ });
 });
 
 test("a community's species are checked: the first is a producer, there is one consumer species after the producers, and its settings are valid", () => {
@@ -439,17 +439,23 @@ test("the controller posts the per-species snapshot and the consumer history", (
 	assert.equal(snapshot.history.columns.consumers.length, snapshot.history.columns.tick.length);
 	assert.equal(snapshot.params.consumers, 80);
 	controller.handle({ type: "configure", params: { ...PARAMS, consumers: 100000, founders: 5 } });
-	assert.match(posted.findLast((message) => message.type === "error").message, /Consumers: initialCount must be an integer from 0 to/);
+	assert.match(posted.findLast((message) => message.type === "error").message, /^Consumers must be an integer from 0 to \d+ \(/);
 	assert.equal(posted.findLast((message) => message.type === "snapshot").summary.tick, 30, "the rejected configure left the run alone");
 });
 
-test("a start area holds the consumers too, and consumers need producers to start on", () => {
+test("in a start area consumers start on the area's cells that hold a producer, and are rejected where there is none", () => {
 	const area = land.slice(10, 40);
-	const simulation = simulate({ seed: SEED, founders: 20, consumers: 15, producerPreset: "evolving", dispersal: 0.1, speed: 10, start: formatStart(area) });
-	const [, consumers] = simulation.exportRun().populations;
+	const params = { seed: SEED, founders: 20, consumers: 15, producerPreset: "evolving", dispersal: 0.1, speed: 10, start: formatStart(area) };
+	const [producers, consumers] = simulate(params).exportRun().populations;
+	const producerCells = new Set(producers.organisms.cellId);
+	assert.ok(producerCells.size < area.length, "the 20 producers leave some of the area's 30 cells empty");
 	assert.equal(consumers.organisms.id.length, 15);
-	assert.ok(consumers.organisms.cellId.every((cellId) => area.includes(cellId)));
-	assert.throws(() => simulate({ seed: SEED, founders: 0, consumers: 5, producerPreset: "evolving", dispersal: 0.1, speed: 10 }), /Consumers: initialCount must be an integer from 0 to 0/);
+	assert.ok(consumers.organisms.cellId.every((cellId) => producerCells.has(cellId)), "every consumer has a producer to eat");
+	// More consumers than the producer cells can hold is rejected, not spilled onto the empty cells of the area.
+	const room = producerCells.size * 50 - 20;
+	assert.throws(() => simulate({ ...params, consumers: room + 1 }), { message: new RegExp(`^Consumers must be an integer from 0 to ${room} \\(consumers start on cells of the start area that hold a producer at tick 0: ${producerCells.size} cells, with room for ${room};`) });
+	assert.throws(() => simulate({ ...params, founders: 0, consumers: 5 }), { message: /^Consumers must be an integer from 0 to 0 \(consumers start on cells of the start area that hold a producer at tick 0: 0 cells, with room for 0; draw a larger area, or raise the founders\)\.$/ });
+	assert.throws(() => simulate({ seed: SEED, founders: 0, consumers: 5, producerPreset: "evolving", dispersal: 0.1, speed: 10 }), { message: /^Consumers must be an integer from 0 to 0 \(consumers start on cells that hold a producer at tick 0: 0 cells, with room for 0; raise the founders\)\.$/ });
 	const none = simulate({ seed: SEED, founders: 0, producerPreset: "evolving", dispersal: 0.1, speed: 10 });
 	none.step(20);
 	assert.equal(none.snapshot().extinctTick, null);

@@ -88,11 +88,11 @@ export function validateSimulationParams(params) {
 		if (!isWithinLimit(setting.kind, value)) throw new RangeError(`${setting.name} must ${describeLimit(setting.kind)}.`);
 		if (value !== defaultFor(setting, producerPreset)) clean[setting.name] = value;
 	}
-	const problem = consumerThresholdProblem({
-		reproductionEnergy: clean.consumerReproduction ?? DEFAULT_CONSUMER.reproductionEnergy,
-		offspringEnergy: clean.consumerOffspring ?? DEFAULT_CONSUMER.offspringEnergy,
-	});
-	if (problem !== null) throw new RangeError(problem.replace("Consumer offspring energy", "consumerOffspring"));
+	const reproductionEnergy = clean.consumerReproduction ?? DEFAULT_CONSUMER.reproductionEnergy;
+	const offspringEnergy = clean.consumerOffspring ?? DEFAULT_CONSUMER.offspringEnergy;
+	if (consumerThresholdProblem({ reproductionEnergy, offspringEnergy }) !== null) {
+		throw new RangeError(`consumerOffspring (${offspringEnergy}) must be above 0 and below consumerReproduction (${reproductionEnergy}).`);
+	}
 	Object.assign(clean, validateStopCondition(params.stop, params.stopAt, { founders })); // `none`, the default, adds no keys
 	Object.assign(clean, validateStart(params.start)); // `random`, the default, adds no key
 	return clean;

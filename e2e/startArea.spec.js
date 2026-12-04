@@ -26,7 +26,7 @@ test("a drag paints the start area without orbiting, and Apply writes it to the 
 	expect(cells).toBeGreaterThan(1);
 
 	await button(page, "Apply").click();
-	await expect(stats(page)).toContainText("Organisms   20");
+	await expect(stats(page)).toContainText("Producers   20");
 	await expect.poll(() => decodeURIComponent(page.url())).toContain("start=cells:");
 	await expect(status).toHaveText(new RegExp(`^${cells} cells`));
 

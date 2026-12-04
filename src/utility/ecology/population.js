@@ -146,6 +146,14 @@ function organismRandom(seed, tick, id) {
 	return createSeededRandom(mix32(mix32(mix32(seed) ^ tick) ^ id));
 }
 
+// The cells holding a producer so far (`cellCounts` keys), ascending, within the `placement` cells (checked as `startCells` does) when there are any.
+function producerCellIds(world, habitable, placement, cellCounts) {
+	const ids = [...cellCounts.keys()].sort((a, b) => a - b);
+	if (placement === undefined) return ids;
+	const area = new Set(startCells(world, habitable, placement));
+	return ids.filter((id) => area.has(id));
+}
+
 // The land cell ids founders may start on, ascending: all land, or the `placement` cells once they are checked to be on the globe and on land.
 function startCells(world, habitable, placement) {
 	if (placement === undefined) return world.cells.filter((cell) => habitable[cell.id]).map((cell) => cell.id);
@@ -181,7 +189,7 @@ const communityOf = new WeakMap();
  *
  * Places each species' founders and returns the community. `members` has one entry per species, `{ kind, initialCount, species, placement }` as `createPopulation` takes them (`kind` is `"producer"` by default, and the first member must be a producer;
  * `species` being overrides of `DEFAULT_PRODUCER` or, for a consumer, `DEFAULT_CONSUMER`); founders go on seeded random land cells (biome other than "Water"), or, with `placement` (an array of cell ids), only on those land cells,
- * never more than `maxPerCell` per cell in all. A consumer member without `placement` starts on the cells that hold a producer; there is at most one consumer member and it comes after every producer member.
+ * never more than `maxPerCell` per cell in all. A consumer member starts only on cells that hold a producer (and, with `placement`, are in it); with none it throws, like a count with no room; there is at most one consumer member and it comes after every producer member.
  * A founder consumer starts with `offspringEnergy`. `maxPerCell` and `maxOrganisms` default to the first species' values; a member that sets either to another value throws a RangeError.
  * Throws a RangeError for a bad seed, parameter, count, or placement; from the second species on the message names the species by index.
  */
@@ -214,15 +222,19 @@ export function createCommunity(world, { seed = 1, members = [{}], maxPerCell, m
 	let nextId = 0;
 	members.forEach(({ initialCount = 0, placement }, index) => {
 		const consumer = kinds[index] === "consumer";
-		// Consumers without a placement start where the producers placed so far stand.
-		const landCellIds = consumer && placement === undefined ? [...cellCounts.keys()].sort((a, b) => a - b) : startCells(world, habitable, placement);
+		// Consumers start where the producers placed so far stand (within their `placement`, if they have one), because a founder with nothing to eat starves.
+		const landCellIds = consumer ? producerCellIds(world, habitable, placement, cellCounts) : startCells(world, habitable, placement);
 		const which = consumer ? "Consumers: " : index === 0 ? "" : `Species ${index}: `;
 		let free = 0;
 		for (const cellId of landCellIds) free += caps.maxPerCell - (cellCounts.get(cellId) ?? 0);
 		const room = Math.min(caps.maxOrganisms - nextId, free);
 		if (!Number.isInteger(initialCount) || initialCount < 0 || initialCount > room) {
-			const area = placement === undefined ? (consumer ? " (consumers start on the cells that hold a producer; there are none, or they are full)" : "") : ` (the start area has ${landCellIds.length} cells of at most ${caps.maxPerCell}; draw a larger area or lower the founders)`;
-			throw new RangeError(`${which}initialCount must be an integer from 0 to ${room}${area}.`);
+			const area = consumer
+				? ` (consumers start on cells${placement === undefined ? "" : " of the start area"} that hold a producer at tick 0: ${landCellIds.length} cells, with room for ${room}; ${placement === undefined ? "raise the founders" : "draw a larger area, or raise the founders"})`
+				: placement === undefined
+					? ""
+					: ` (the start area has ${landCellIds.length} cells of at most ${caps.maxPerCell}; draw a larger area or lower the founders)`;
+			throw new RangeError(`${consumer ? "Consumers" : `${which}initialCount`} must be an integer from 0 to ${room}${area}.`);
 		}
 		while (organisms[index].length < initialCount) {
 			const cellId = landCellIds[Math.floor(random() * landCellIds.length)];

@@ -8,7 +8,7 @@ const panel = (page) => page.locator("section", { has: page.getByText("Simulatio
 
 test("the app loads without console errors", async ({ page }) => {
 	const errors = await openApp(page);
-	await expect(stats(page)).toContainText("Organisms   300");
+	await expect(stats(page)).toContainText("Producers   300");
 	await expect(page.locator("canvas[data-engine]")).toBeVisible(); // the globe; the history charts are canvases too
 	await page.waitForTimeout(500);
 	expect(errors).toEqual([]);
@@ -44,7 +44,7 @@ test("Reset returns to tick 0 and discards unapplied edits", async ({ page }) =>
 	await button(page, "Reset").click();
 	await expect.poll(() => readTick(page)).toBe(0);
 	await expect(field(page, "Founders")).toHaveValue("300");
-	await expect(stats(page)).toContainText("Organisms   300");
+	await expect(stats(page)).toContainText("Producers   300");
 });
 
 test("Apply restarts with the entered settings and writes them to the URL", async ({ page }) => {
@@ -58,7 +58,7 @@ test("Apply restarts with the entered settings and writes them to the URL", asyn
 	await field(page, "Ticks/sec").fill("20");
 	await button(page, "Apply").click();
 	await expect.poll(() => readTick(page)).toBe(0);
-	await expect(stats(page)).toContainText("Organisms   40");
+	await expect(stats(page)).toContainText("Producers   40");
 	await expect.poll(() => new URL(page.url()).searchParams.toString()).toBe("seed=42&founders=40&producerPreset=neutral&dispersal=0.25&speed=20");
 	expect(errors).toEqual([]);
 });
@@ -77,7 +77,7 @@ test("consumers: the panel shows the count, Apply writes consumers to the URL on
 	await button(page, "Apply").click();
 	await expect.poll(() => new URL(page.url()).searchParams.get("consumers")).toBe(null);
 	expect(new URL(page.url()).searchParams.get("consumerGrazing")).toBe("0.05");
-	await expect(stats(page)).toContainText("Organisms   300");
+	await expect(stats(page)).toContainText("Producers   300");
 	await expect(stats(page)).not.toContainText("Consumers");
 
 	await field(page, "Consumers").fill("25");
@@ -106,7 +106,7 @@ test("Apply shows an error for an invalid value and changes nothing", async ({ p
 	await field(page, "Founders").fill("-3");
 	await button(page, "Apply").click();
 	await expect(page.getByRole("alert")).not.toBeEmpty();
-	await expect(stats(page)).toContainText("Organisms   300");
+	await expect(stats(page)).toContainText("Producers   300");
 	expect(page.url()).toBe(before);
 });
 
@@ -118,7 +118,7 @@ test("settings in the URL appear in the panel, and a new seed reloads the page",
 	await expect(field(page, "Dispersal")).toHaveValue("0.2");
 	await expect(field(page, "Ticks/sec")).toHaveValue("25");
 	await expect(page.getByRole("combobox", { name: "Stop when" })).toHaveValue("tick");
-	await expect(stats(page)).toContainText("Organisms   123");
+	await expect(stats(page)).toContainText("Producers   123");
 
 	await field(page, "Seed").fill("8");
 	await Promise.all([page.waitForURL(/seed=8/), button(page, "Apply").click()]);

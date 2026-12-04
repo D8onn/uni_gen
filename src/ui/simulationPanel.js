@@ -366,7 +366,7 @@ export function createSimulationPanel({ client, params, planet, views }) {
 			...(extinctTick !== null ? [`Extinct at tick ${extinctTick}`] : []),
 			`Tick        ${summary.tick}${running ? ` (${ticksPerSecond.toFixed(1)}/s)` : ""}`,
 			...(stopped !== null && !running ? [`Stopped at tick ${stopped.tick} (${STOPPED_TEXT[stopped.reason]})`] : []),
-			`Organisms   ${summary.count}`,
+			`Producers   ${summary.count}`,
 			...(shown.consumers > 0 || species[1].count > 0 ? [`Consumers   ${species[1].count}`] : []),
 			`Biomass     ${summary.totalBiomass.toFixed(1)}`,
 			`Cells       ${summary.occupiedCells}`,

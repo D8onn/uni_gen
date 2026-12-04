@@ -15,7 +15,7 @@ export const CSV_FILENAME = "uni-gen-run-history.csv";
 
 // Each chart plots history columns against the tick; divergence is a share, so its axis starts at 0. A `hideUntilUsed` chart is shown once one of its values is above 0 (a run without consumers has no use for the consumer chart).
 const CHARTS = [
-	{ title: "Organisms", series: [{ column: "count", label: "count", color: TEXT_COLOR }] },
+	{ title: "Producers", series: [{ column: "count", label: "count", color: TEXT_COLOR }] },
 	{ title: "Consumers", hideUntilUsed: true, series: [{ column: "consumers", label: "count", color: CONSUMER_COLOR }] },
 	{
 		title: "Mean traits",
