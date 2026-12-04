@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createStartDraft, MAX_RINGS, pathBetween, ringCells } from "../src/ui/startAreaDraft.js";
 import { createGlobeMap } from "../src/utility/planet/createGlobeMap.js";
+import { isWaterBiome } from "../src/utility/planet/biomes.js";
 
 const world = createGlobeMap({ poleToPoleCells: 40, seed: 3 });
-const isLand = (id) => world.cells[id].biome !== "Water";
+const isLand = (id) => !isWaterBiome(world.cells[id].biome);
 // A hexagon with no pentagon within 3 rings, where the rings have their full 6, 12, and 18 cells.
 const hexagon = world.cells.find((cell) => ringCells(world, cell.id, 3).size === 37).id;
 const pentagon = world.cells.find((cell) => cell.neighbors.length === 5).id;

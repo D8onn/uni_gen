@@ -36,7 +36,8 @@ function formatSummary(summary) {
 	const { transitions, drainage, humidity } = summary;
 	lines.push(
 		`  biome boundaries ${percent(transitions.biomeBoundaryShare)} of ${transitions.edges} edges, ${transitions.implausibleEdges} implausible`,
-		`  rivers ${percent(drainage.riverLandShare)} of land (threshold ${drainage.riverThreshold}, longest ${drainage.longestRiver} cells), ${drainage.basins} basins, ${summary.trees} trees`,
+		`  rivers ${percent(drainage.riverLandShare)} of land (threshold ${drainage.riverThreshold}, longest ${drainage.longestRiver} cells, ${drainage.uphillRiverCells} flowing uphill), ${drainage.basins} basins, ${summary.trees} trees`,
+		`  lakes ${summary.lakes.count} (${summary.lakes.cells} cells, ${percent(summary.lakes.share)} of the globe; largest ${summary.lakes.sizes.slice(0, 5).join(", ") || "-"}; ${summary.lakes.sizes.filter((size) => size === 1).length} are a single cell; ${summary.lakes.filledCells} cells of small depressions filled in)`,
 		`  humidity ${humidity.converged ? "converged" : "did not converge"} after ${humidity.passes} passes`
 	);
 	return lines.join("\n");

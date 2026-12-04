@@ -13,6 +13,7 @@ import {
 import { CELL_VIEWS, computeCellColors, getViewLegend, isLiveView } from "../src/utility/planet/cellViews.js";
 import { createGlobeMap } from "../src/utility/planet/createGlobeMap.js";
 import { getSurfaceType, SURFACE_COLORS } from "../src/utility/planet/planetMeshData.js";
+import { isWaterBiome } from "../src/utility/planet/biomes.js";
 
 const world = createGlobeMap({ poleToPoleCells: 20, seed: 1, radius: 10 });
 const cellCount = world.cells.length;
@@ -58,6 +59,7 @@ test("the biome legend lists every surface type with the renderer's colour", () 
 	const labels = swatches.map(({ label }) => label);
 	assert.deepEqual(labels, [...SURFACE_COLORS.keys()]);
 	assert.ok(labels.includes("River"));
+	assert.ok(labels.includes("Lake"));
 	for (const { label, color } of swatches) assert.equal(color, `#${SURFACE_COLORS.get(label).toString(16).padStart(6, "0")}`, label);
 	for (const cell of world.cells) assert.ok(labels.includes(getSurfaceType(cell)), `cell ${cell.id}`);
 });
@@ -145,7 +147,7 @@ test("the density view runs from an empty cell to a full one on a square-root sc
 
 test("resource views change as stocks are consumed", () => {
 	const habitat = createHabitat(world);
-	const landCell = world.cells.find((cell) => cell.biome !== "Water").id;
+	const landCell = world.cells.find((cell) => !isWaterBiome(cell.biome)).id;
 	const before = computeCellColors("nutrientFill", { world, cells: { nutrientFill: getResourceFill(habitat, "nutrients") } });
 	habitat.resources.nutrients[landCell] *= 0.2;
 	const after = computeCellColors("nutrientFill", { world, cells: { nutrientFill: getResourceFill(habitat, "nutrients") } });
@@ -231,9 +233,9 @@ test("on a real run Show empty land colours every land cell and leaves water neu
 	const cells = { region: Int32Array.from(getDispersalRegions(population, habitat).regionOfCell), count: getCellCounts(population) };
 	const off = computeCellColors("region", { world, cells });
 	const on = computeCellColors("region", { world, cells, showEmptyLand: true });
-	assert.ok(world.cells.some((cell) => cell.biome !== "Water" && cells.count[cell.id] === 0), "the run leaves some land empty");
+	assert.ok(world.cells.some((cell) => !isWaterBiome(cell.biome) && cells.count[cell.id] === 0), "the run leaves some land empty");
 	for (const cell of world.cells) {
-		if (cell.biome === "Water") near(colorOf(on, cell.id), NEUTRAL, `water cell ${cell.id}`);
+		if (isWaterBiome(cell.biome)) near(colorOf(on, cell.id), NEUTRAL, `water cell ${cell.id}`);
 		else assert.ok(colorOf(on, cell.id).some((value, channel) => Math.abs(value - NEUTRAL[channel]) > 1e-3), `land cell ${cell.id}`);
 		if (cells.count[cell.id] > 0) assert.deepEqual(colorOf(on, cell.id), colorOf(off, cell.id), `occupied cell ${cell.id}`);
 	}

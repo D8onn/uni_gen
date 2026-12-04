@@ -1,4 +1,5 @@
 // Individual organisms of abstract producer species that live on habitat cells, grouped into a community; see the README.
+import { isWaterBiome } from "../planet/biomes.js";
 import { createSeededRandom } from "../planet/seededRandom.js";
 import { consumeResource, describeLimit, isWithinLimit, RESOURCES, stepHabitat } from "./habitat.js";
 
@@ -136,7 +137,7 @@ const communityOf = new WeakMap();
  * Each tick builds the view and feeds every species, then grows, kills and reproduces them in population order, admits all offspring against the shared caps, and steps the habitat once.
  *
  * Places each species' founders and returns the community. `members` has one entry per species, `{ initialCount, species, placement }` as `createPopulation` takes them
- * (`species` being overrides of `DEFAULT_PRODUCER`); founders go on seeded random land cells (biome other than "Water"), or, with `placement` (an array of cell ids), only on those land cells,
+ * (`species` being overrides of `DEFAULT_PRODUCER`); founders go on seeded random land cells (biome other than "Water" and "Lake"), or, with `placement` (an array of cell ids), only on those land cells,
  * never more than `maxPerCell` per cell in all. `maxPerCell` and `maxOrganisms` default to the first species' values; a member that sets either to another value throws a RangeError.
  * Throws a RangeError for a bad seed, parameter, count, or placement; from the second species on the message names the species by index.
  */
@@ -156,7 +157,7 @@ export function createCommunity(world, { seed = 1, members = [{}], maxPerCell, m
 		}
 		return resolveSpecies({ ...species, ...caps });
 	});
-	const habitable = world.cells.map((cell) => cell.biome !== "Water");
+	const habitable = world.cells.map((cell) => !isWaterBiome(cell.biome));
 	const random = createSeededRandom(seed);
 	const cellCounts = new Map();
 	const organisms = members.map(() => []);

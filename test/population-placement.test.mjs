@@ -3,10 +3,11 @@ import test from "node:test";
 import { createHabitat } from "../src/utility/ecology/habitat.js";
 import { createPopulation, EVOLVING_PRODUCER, getCellCounts, stepPopulation } from "../src/utility/ecology/population.js";
 import { createGlobeMap } from "../src/utility/planet/createGlobeMap.js";
+import { isWaterBiome } from "../src/utility/planet/biomes.js";
 
 const world = createGlobeMap({ poleToPoleCells: 30, seed: 5 });
-const land = world.cells.filter((cell) => cell.biome !== "Water").map((cell) => cell.id);
-const water = world.cells.find((cell) => cell.biome === "Water").id;
+const land = world.cells.filter((cell) => !isWaterBiome(cell.biome)).map((cell) => cell.id);
+const water = world.cells.find((cell) => isWaterBiome(cell.biome)).id;
 const SPECIES = { ...EVOLVING_PRODUCER, dispersalChance: 0.1 };
 
 function cellsOf(population) {
