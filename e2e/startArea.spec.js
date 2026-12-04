@@ -7,7 +7,7 @@ const cameraPosition = (page) => page.evaluate(() => globalThis.__e2e.camera.pos
 
 test("a drag paints the start area without orbiting, and Apply writes it to the URL", async ({ page }) => {
 	const errors = await openApp(page, "?seed=42&founders=20&speed=10"); // a cell holds at most 50 founders
-	const land = await page.evaluate(() => globalThis.__e2e.world.cells.find((cell) => cell.biome !== "Water").id);
+	const land = await page.evaluate(() => globalThis.__e2e.world.cells.find((cell) => cell.biome !== "Water" && cell.biome !== "Lake").id);
 	const status = page.getByText(/^(Random land|\d+ cells?, URL)/);
 	await expect(status).toHaveText("Random land");
 

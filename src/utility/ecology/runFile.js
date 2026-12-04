@@ -127,7 +127,7 @@ export function parseRunFile(text, { seed, worldFingerprint }) {
 	if (file.version !== RUN_VERSION && file.version !== 1) reject(`The file is version ${JSON.stringify(file.version)} of the ${RUN_FORMAT} format; this page reads versions 1 and ${RUN_VERSION}.`);
 	if (file.version === 1) file = convertVersion1(file);
 	if (file.seed !== seed) reject(`The run was saved for seed ${JSON.stringify(file.seed)}, but this page has the world of seed ${seed}.`);
-	if (file.worldFingerprint !== worldFingerprint) reject(`The run was saved on a different world than this page's (seed ${seed} either way, but the world has changed since).`);
+	if (file.worldFingerprint !== worldFingerprint) reject(`The run was saved on a different world than this page's (seed ${seed} either way, but the world has changed since, for example when world generation was updated).`);
 	if (!isObject(file.params)) reject("The file has no settings.");
 	try {
 		file.params = validateSimulationParams(file.params);

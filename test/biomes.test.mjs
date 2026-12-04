@@ -6,7 +6,9 @@ import {
 	classifyClimateBiome,
 	ECOTONE_BIOME,
 	isPlausibleTransition,
+	isWaterBiome,
 	refineBiomes,
+	SEA_LEVEL,
 } from "../src/utility/planet/biomes.js";
 import { createGlobeMap } from "../src/utility/planet/createGlobeMap.js";
 import { SURFACE_COLORS } from "../src/utility/planet/planetMeshData.js";
@@ -107,13 +109,15 @@ test("refinement turns implausible neighbors into the ecotone regardless of cell
 test("generated worlds classify every cell from its environment with only plausible transitions", () => {
 	for (const seed of [1, 12345]) {
 		const globe = createGlobeMap({ poleToPoleCells: 80, seed });
-		const isCoastal = (cell) => cell.neighbors.some((id) => globe.cells[id].biome === "Water");
+		// The ocean and the landlocked below-sea water (now Lake) make a coast; a filled depression above sea level does not.
+		const isCoastal = (cell) => cell.neighbors.some((id) => globe.cells[id].elevation < SEA_LEVEL * MAX_ELEVATION);
+		// A filled depression is raised only after the climate and biomes, so its cells' biome came from the sampled elevation.
+		const filled = new Set(globe.filledCellIds);
 		let refined = 0;
-
 		assert.deepEqual(globe.biomes, BIOMES);
 		for (const cell of globe.cells) {
 			const primary = classifyBiome({ ...cell, coastal: isCoastal(cell) }, MAX_ELEVATION);
-			if (cell.biome !== primary) {
+			if (cell.biome !== primary && cell.biome !== "Lake" && !filled.has(cell.id)) {
 				refined++;
 				assert.equal(cell.biome, ECOTONE_BIOME, `cell ${cell.id}`);
 				assert.ok(CLIMATE_BIOMES.includes(primary), `cell ${cell.id}`);
@@ -125,6 +129,18 @@ test("generated worlds classify every cell from its environment with only plausi
 		assert.ok(refined / globe.cells.length < 0.05, `refined share, seed ${seed}`);
 		for (const biome of BIOMES) assert.ok(globe.cells.some((cell) => cell.biome === biome), `${biome}, seed ${seed}`);
 	}
+});
+
+test("the ocean and lakes are the water biomes, and a lake borders any biome like the ocean", () => {
+	assert.deepEqual(BIOMES.filter(isWaterBiome), ["Water", "Lake"]);
+	for (const biome of BIOMES) assert.ok(isPlausibleTransition("Lake", biome), biome);
+	// A lake cell keeps its terrain role: it is never refined into the ecotone.
+	const cells = [
+		{ id: 0, biome: "Lake", neighbors: [1] },
+		{ id: 1, biome: "Desert", neighbors: [0, 2] },
+		{ id: 2, biome: "Forest", neighbors: [1] },
+	];
+	assert.deepEqual(refineBiomes(cells), ["Lake", "Grasslands", "Grasslands"]);
 });
 
 test("every biome has a renderer surface color", () => {

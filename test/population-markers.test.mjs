@@ -10,9 +10,10 @@ import {
 	SMALL_UNIT,
 } from "../src/utility/planet/populationMarkers.js";
 import { createSeededRandom } from "../src/utility/planet/seededRandom.js";
+import { isWaterBiome } from "../src/utility/planet/biomes.js";
 
 const world = createGlobeMap({ poleToPoleCells: 20, seed: 3, radius: 10 });
-const land = world.cells.filter((cell) => cell.biome !== "Water");
+const land = world.cells.filter((cell) => !isWaterBiome(cell.biome));
 
 // `total` organisms on seeded random land cells.
 function randomCounts(total, seed = 9) {
@@ -247,7 +248,7 @@ test("the markers equal the straightforward version's, cell for cell, on random 
 	const counts = [];
 	for (const total of [1, 99, 150, 1234, 4321, 12000, 40000]) counts.push(randomCounts(total, total));
 	for (let index = 0; index < 20; index++) {
-		counts.push(Uint32Array.from(world.cells, (cell) => (cell.biome !== "Water" && random() < 0.5 ? Math.floor(random() * 51) : 0)));
+		counts.push(Uint32Array.from(world.cells, (cell) => (!isWaterBiome(cell.biome) && random() < 0.5 ? Math.floor(random() * 51) : 0)));
 	}
 	counts.push(new Uint32Array(world.cells.length), Array.from({ length: world.cells.length }, (_, id) => (id % 3 === 0 ? 7 : 0)));
 	for (const count of counts) {

@@ -16,7 +16,7 @@ const EMPTY_LAND_SHADE = 0.5; // with Show empty land, an empty land cell is its
 // `occupiedOnly` draws cells without organisms as the neutral colour, and `categorical` colours by an integer id instead of a ramp.
 // `emptyLandOption` lets the `showEmptyLand` option dim empty land in its region's colour, and `help` explains the view in the panel.
 export const CELL_VIEWS = [
-	{ id: "biome", label: "Biome", help: "Each cell is coloured by its biome; river cells have their own colour. Trees show only in this view." },
+	{ id: "biome", label: "Biome", help: "Each cell is coloured by its biome; river cells have their own colour, and lakes (inland water drawn at its surface level) are a slightly different blue from the ocean. Trees show only in this view." },
 	{
 		id: "temperature",
 		label: "Temperature",

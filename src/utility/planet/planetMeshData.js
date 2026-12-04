@@ -2,6 +2,7 @@
 
 export const SURFACE_COLORS = new Map([
 	["Water", 0x347caa],
+	["Lake", 0x3c9aa8],
 	["Mountains", 0x9ca5aa],
 	["Grasslands", 0x78ad4d],
 	["Forest", 0x28663d],

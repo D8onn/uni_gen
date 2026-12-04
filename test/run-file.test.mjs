@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createSimulation } from "../src/utility/ecology/simulation.js";
 import { createSimulationController } from "../src/utility/ecology/simulationController.js";
@@ -8,12 +9,13 @@ import { createCommunity } from "../src/utility/ecology/population.js";
 import { fingerprintWorld, restoreCommunity, restoreHabitat, RUN_FORMAT, RUN_VERSION, runFileName } from "../src/utility/ecology/runFile.js";
 import { formatStart } from "../src/utility/ecology/startArea.js";
 import { createGlobeMap } from "../src/utility/planet/createGlobeMap.js";
+import { isWaterBiome } from "../src/utility/planet/biomes.js";
 
 const SEED = 7;
 const world = createGlobeMap({ poleToPoleCells: 30, seed: SEED });
 const input = extractSimulationInput(world);
-const land = world.cells.filter((cell) => cell.biome !== "Water").map((cell) => cell.id);
-const water = world.cells.find((cell) => cell.biome === "Water").id;
+const land = world.cells.filter((cell) => !isWaterBiome(cell.biome)).map((cell) => cell.id);
+const water = world.cells.find((cell) => isWaterBiome(cell.biome)).id;
 // Seasons (a 5-day year, so the sun's declination changes within the test), a drawn start area, and a stop condition.
 const PARAMS = {
 	seed: SEED,
@@ -381,4 +383,23 @@ test("the dispersal in a file's settings is the effective one", () => {
 	file.params.dispersal = 0.9;
 	const resumed = simulate(null);
 	assert.equal(resumed.importRun(JSON.stringify(file)).dispersal, 0.2);
+});
+
+test("a run saved before lakes existed is rejected as another world, with a clear message and the run left as it was", () => {
+	// Saved by the tree at 04d7621 (seed 7, 20 cells, 30 ticks); lakes changed that world's biomes and moisture.
+	const text = readFileSync(new URL("./fixtures/run-before-lakes.json", import.meta.url), "utf8");
+	const file = JSON.parse(text);
+	const lakeWorld = createGlobeMap({ poleToPoleCells: 20, seed: 7 });
+	const simulation = createSimulation();
+	simulation.setWorld(structuredClone(extractSimulationInput(lakeWorld)));
+	simulation.configure({ seed: 7, founders: 60, species: "evolving", dispersal: 0.2, speed: 10 });
+	simulation.step(5);
+	const before = JSON.stringify(simulation.exportRun());
+
+	assert.notEqual(file.worldFingerprint, fingerprintWorld(lakeWorld));
+	assert.throws(
+		() => simulation.importRun(text),
+		(error) => error instanceof RangeError && error.message === "The run was saved on a different world than this page's (seed 7 either way, but the world has changed since, for example when world generation was updated)."
+	);
+	assert.equal(JSON.stringify(simulation.exportRun()), before);
 });

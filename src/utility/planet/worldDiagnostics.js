@@ -1,6 +1,6 @@
-import { BIOMES, isPlausibleTransition } from "./biomes.js";
+import { BIOMES, isPlausibleTransition, isWaterBiome } from "./biomes.js";
 
-// Fields summarized over land cells; water cells hold fixed values (moisture 1, distance 0).
+// Fields summarized over land cells; water cells (ocean and lakes) hold moisture 1, and below-sea water cells distance 0 (lake cells made of flooded land keep their distance).
 const LAND_FIELDS = ["elevation", "slope", "temperature", "moisture", "distanceToWater"];
 
 function mean(values) {
@@ -36,8 +36,9 @@ function getLongestRiver(cells) {
 // Plain-data quality summary of a createGlobeMap world: biome distribution and terrain, climate, and drainage statistics.
 export function summarizeWorld(globe) {
 	const { cells } = globe;
-	const land = cells.filter((cell) => cell.biome !== "Water");
+	const land = cells.filter((cell) => !isWaterBiome(cell.biome));
 	const rivers = land.filter((cell) => cell.hasRiver);
+	const lakeCells = globe.lakes.reduce((sum, lake) => sum + lake.cellIds.length, 0);
 
 	const biomes = {};
 	for (const biome of BIOMES) {
@@ -75,8 +76,17 @@ export function summarizeWorld(globe) {
 			biomeBoundaryShare: biomeBoundaryEdges / globe.edges.length,
 			implausibleEdges,
 		},
+		lakes: {
+			count: globe.lakes.length,
+			filledCells: globe.filledCellIds.length,
+			cells: lakeCells,
+			share: lakeCells / cells.length,
+			sizes: globe.lakes.map((lake) => lake.cellIds.length).sort((a, b) => b - a),
+		},
 		drainage: {
 			riverThreshold: globe.riverThreshold,
+			// River cells whose downstream cell stands higher: none, since rivers only run downhill into lakes and the ocean.
+			uphillRiverCells: rivers.filter((cell) => cell.flowTo !== null && cells[cell.flowTo].elevation > cell.elevation).length,
 			riverLandShare: land.length === 0 ? 0 : rivers.length / land.length,
 			longestRiver: getLongestRiver(cells),
 			basins: new Set(land.map((cell) => cell.drainageBasin)).size,
