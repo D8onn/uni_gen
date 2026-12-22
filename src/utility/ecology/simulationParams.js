@@ -31,6 +31,8 @@ export const ADVANCED_SETTINGS = [
 		["consumerReproduction", "Repro energy", "reproductionEnergy"],
 		["consumerOffspring", "Offspring energy", "offspringEnergy"],
 		["consumerMaxAge", "Max age", "maxAge"],
+		["consumerMove", "Move chance", "moveChance"],
+		["consumerMoveCost", "Move cost", "moveCost"],
 	].map(([name, label, rate]) => ({ name, label, group: "consumer", kind: CONSUMER_KINDS[rate], path: [rate] })),
 	...[
 		["waterRegeneration", "Water regen", "water", "regeneration"],

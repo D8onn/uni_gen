@@ -2,7 +2,7 @@
 // Each rep starts 1,000 evolving producers (the app's defaults) and steps `--warm` ticks. Every row then continues from that same state (copied through the run file's save and restore),
 // with consumers added on producer cells where the row says so, and the rows are stepped one tick at a time in turn, so machine load that changes during the window hits every row alike.
 // Rows: no consumers; 100 and 200 consumers added at the founder energy (0.5); consumer shares of 10% and 30% of all organisms at that moment, added at energy 1.0 so they breed at once
-// (a forced state, not a steady one: unforced, consumers settle at a few dozen). A copy is built fresh from the file, so it runs a little faster than a run that has aged 1,800 ticks (its organisms sit together in memory): compare rows with each other, not with other timings.
+// (a forced state, not a steady one). A copy is built fresh from the file, so it runs a little faster than a run that has aged 1,800 ticks (its organisms sit together in memory): compare rows with each other, not with other timings.
 import { createHabitat } from "../src/utility/ecology/habitat.js";
 import { createCommunity, stepCommunity } from "../src/utility/ecology/population.js";
 import { createRunFile, restoreCommunity } from "../src/utility/ecology/runFile.js";

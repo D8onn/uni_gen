@@ -140,7 +140,7 @@ const REJECTED = [
 	["JSON that is not an object", "[1, 2]", /is not a uni_gen-run file/],
 	["null", "null", /is not a uni_gen-run file/],
 	["another format", tampered((file) => (file.format = "something-else")), /is not a uni_gen-run file/],
-	["a newer version", tampered((file) => (file.version = 3)), /is version 3 of the uni_gen-run format; this page reads versions 1 and 2/],
+	["a newer version", tampered((file) => (file.version = 4)), /is version 4 of the uni_gen-run format; this page reads versions 1, 2 and 3/],
 	["a missing version", tampered((file) => delete file.version), /is version undefined/],
 	["another seed", tampered((file) => (file.seed = 8)), /saved for seed 8, but this page has the world of seed 7/],
 	["another world of the same seed", tampered((file) => (file.worldFingerprint = "00000000000000")), /different world than this page's/],
