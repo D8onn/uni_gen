@@ -82,7 +82,7 @@ test("the inspector follows the ticks", async ({ page }) => {
 	let selected = null;
 	for (const cellId of occupied.filter((_, index) => index % 7 === 0)) {
 		await clickCell(page, cellId);
-		if ((await readNumber(inspector(page), "Organisms:")) > 0) {
+		if ((await readNumber(inspector(page), "Producers:")) > 0) {
 			selected = cellId;
 			break;
 		}

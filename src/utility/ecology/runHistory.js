@@ -3,8 +3,8 @@ import { getGroupDivergence, TRAITS } from "./population.js";
 
 export const HISTORY_INTERVAL = 10;
 
-// The columns of a sample, in CSV order. `count` is the producers and `consumers` the consumers alive; `births` and `deaths` are cumulative since tick 0 (the producer population's `totals`, deaths summed over causes); the means and divergences are null when there is nothing to report (an empty population, or no variation between regions).
-export const HISTORY_COLUMNS = ["tick", "count", "temperatureOptimum", "moistureOptimum", "births", "deaths", "temperatureDivergence", "moistureDivergence", "consumers"];
+// The columns of a sample, in CSV order. `count` is the producers and `consumers` the consumers alive; `births` and `deaths` are cumulative since tick 0 (the producer population's `totals`, deaths summed over causes), as `consumerBirths` and `consumerDeaths` are for consumers; `consumerEnergy` is the mean energy of the living consumers. The means, mean energy, and divergences are null when there is nothing to report (an empty population, or no variation between regions).
+export const HISTORY_COLUMNS = ["tick", "count", "temperatureOptimum", "moistureOptimum", "births", "deaths", "temperatureDivergence", "moistureDivergence", "consumers", "consumerBirths", "consumerDeaths", "consumerEnergy"];
 
 export function createHistory() {
 	return Object.fromEntries(HISTORY_COLUMNS.map((column) => [column, []]));
@@ -24,22 +24,29 @@ function meanTraits(organisms) {
 	return sums.map((sum) => sum / organisms.length);
 }
 
-// Appends the producer population's current state, and `consumers` (the number of consumers), as one sample; `regionOfCell` maps each cell id to its dispersal region (see `getGroupDivergence`).
-export function recordSample(history, population, regionOfCell, consumers = 0) {
+// A population's cumulative deaths, over all causes.
+const totalDeaths = ({ totals }) => Object.values(totals.deaths).reduce((total, deaths) => total + deaths, 0);
+
+// Appends the current state of the producer population and of the consumer population (a run always has one, empty without consumers) as one sample; `regionOfCell` maps each cell id to its dispersal region (see `getGroupDivergence`).
+export function recordSample(history, population, regionOfCell, consumerPopulation) {
 	const { organisms, totals } = population;
 	const means = meanTraits(organisms);
 	const { divergence } = getGroupDivergence(population, regionOfCell);
 	const [temperature, moisture] = TRAITS;
+	const consumers = consumerPopulation.organisms;
 	const sample = {
 		tick: population.tick,
 		count: organisms.length,
 		temperatureOptimum: means?.[0] ?? null,
 		moistureOptimum: means?.[1] ?? null,
 		births: totals.births,
-		deaths: Object.values(totals.deaths).reduce((total, deaths) => total + deaths, 0),
+		deaths: totalDeaths(population),
 		temperatureDivergence: divergence?.[temperature].betweenShare ?? null,
 		moistureDivergence: divergence?.[moisture].betweenShare ?? null,
-		consumers,
+		consumers: consumers.length,
+		consumerBirths: consumerPopulation.totals.births,
+		consumerDeaths: totalDeaths(consumerPopulation),
+		consumerEnergy: consumers.length === 0 ? null : consumers.reduce((total, { energy }) => total + energy, 0) / consumers.length,
 	};
 	for (const column of HISTORY_COLUMNS) history[column].push(sample[column]);
 }

@@ -6,9 +6,9 @@ const stock = (amount, capacity) => `${number(amount)} of ${number(capacity)}`;
 
 /**
  * `cell` is the world's cell (biome, elevation, lake level, river, neighbors) and `data` the worker's `cell` message
- * (`conditions`, `capacity`, `resources`, `organisms`, `tick`), or null before it arrives.
- * Returns `{ title, rows: [[label, value]], organisms }`; `organisms` is null without data, otherwise
- * `{ count, traits, list }` with the mean and standard deviation of each trait (null when the cell is empty).
+ * (`conditions`, `capacity`, `resources`, `organisms` (the producers), `consumers`, `tick`), or null before it arrives.
+ * Returns `{ title, rows: [[label, value]], species }`; `species` is null without data, otherwise a producer and a consumer entry,
+ * each `{ id, label, count, traits, list }` with the mean and standard deviation of each trait (null when the cell holds no producers, and always for consumers).
  */
 export function describeCell(cell, data) {
 	const rows = [
@@ -31,13 +31,24 @@ export function describeCell(cell, data) {
 	return {
 		title: `Cell ${cell.id}: ${cell.biome}`,
 		rows,
-		organisms:
+		species:
 			data === null
 				? null
-				: {
-						count: data.organisms.length,
-						traits: summarizeTraits(data.organisms),
-						list: data.organisms.map(({ id, age, biomass, traits }) => ({ id, age, biomass, ...traits })),
-					},
+				: [
+						{
+							id: "producer",
+							label: "Producers",
+							count: data.organisms.length,
+							traits: summarizeTraits(data.organisms),
+							list: data.organisms.map(({ id, age, biomass, traits }) => ({ id, age, biomass, ...traits })),
+						},
+						{
+							id: "consumer",
+							label: "Consumers",
+							count: data.consumers.length,
+							traits: null,
+							list: data.consumers.map(({ id, age, energy }) => ({ id, age, energy })),
+						},
+					],
 	};
 }

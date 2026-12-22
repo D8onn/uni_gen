@@ -140,7 +140,7 @@ const REJECTED = [
 	["JSON that is not an object", "[1, 2]", /is not a uni_gen-run file/],
 	["null", "null", /is not a uni_gen-run file/],
 	["another format", tampered((file) => (file.format = "something-else")), /is not a uni_gen-run file/],
-	["a newer version", tampered((file) => (file.version = 4)), /is version 4 of the uni_gen-run format; this page reads versions 1, 2 and 3/],
+	["a newer version", tampered((file) => (file.version = 5)), /is version 5 of the uni_gen-run format; this page reads versions 1, 2, 3 and 4/],
 	["a missing version", tampered((file) => delete file.version), /is version undefined/],
 	["another seed", tampered((file) => (file.seed = 8)), /saved for seed 8, but this page has the world of seed 7/],
 	["another world of the same seed", tampered((file) => (file.worldFingerprint = "00000000000000")), /different world than this page's/],
@@ -188,6 +188,8 @@ const REJECTED = [
 	["a stock over capacity", tampered((file) => (file.habitat.resources.nutrients[land[0]] = 5)), /nutrients stock outside/],
 	["a history of the wrong length", tampered((file) => Object.values(file.history).forEach((column) => column.pop())), /history should have 5 samples/],
 	["a history with the wrong ticks", tampered((file) => (file.history.tick[1] = 11)), /column tick is malformed/],
+	["a consumer birth total that is not a count", tampered((file) => (file.history.consumerBirths[1] = -1)), /column consumerBirths is malformed/],
+	["a missing consumer energy history", tampered((file) => delete file.history.consumerEnergy), /history should have 5 samples/],
 	["a history value that is not a number", tampered((file) => (file.history.count[1] = "x")), /column count is malformed/],
 	["a broken stop state", tampered((file) => (file.stop.spent = "yes")), /stop-condition state is malformed/],
 ];

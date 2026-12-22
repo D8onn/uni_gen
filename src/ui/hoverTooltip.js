@@ -15,7 +15,7 @@ function svgElement(tag, attributes) {
 }
 
 /**
- * Shows a tooltip beside the cell the pointer is over (`planet.onHover`): its biome, how many organisms it holds, and its temperature, moisture and light
+ * Shows a tooltip beside the cell the pointer is over (`planet.onHover`): its biome, how many producers and consumers it holds, and its temperature, moisture and light
  * from the latest snapshot (`views.hoverData`), kept current as snapshots arrive. A line from the tooltip to a dot on the cell's centre says which cell it describes.
  * It never takes the pointer, and `planet` hides it while orbiting or drawing a start area.
  */

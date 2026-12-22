@@ -4,14 +4,15 @@ const GAP = 18; // distance from the cell centre to the tooltip's nearest corner
 const MARGIN = 8;
 
 /**
- * `cell` is the world's cell and `data` is `{ organisms, temperature, moisture, light }` (`organisms` is null before the first snapshot).
+ * `cell` is the world's cell and `data` is `{ producers, consumers, temperature, moisture, light }` (`producers` and `consumers` are null before the first snapshot).
  * Returns `{ title, rows: [[label, value]] }`.
  */
-export function describeHover(cell, { organisms, temperature, moisture, light }) {
+export function describeHover(cell, { producers, consumers, temperature, moisture, light }) {
 	return {
 		title: `Cell ${cell.id}: ${cell.biome}`,
 		rows: [
-			["Organisms", organisms === null ? "-" : String(organisms)],
+			["Producers", producers === null ? "-" : String(producers)],
+			["Consumers", consumers === null ? "-" : String(consumers)],
 			["Temperature", temperature.toFixed(2)],
 			["Moisture", moisture.toFixed(2)],
 			["Light", light.toFixed(2)],

@@ -328,7 +328,7 @@ test("a saved run with consumers loads and continues identically, with ids uniqu
 	const original = simulate();
 	original.step(137);
 	const file = original.exportRun();
-	assert.equal(file.version, 3);
+	assert.equal(file.version, 4);
 	assert.deepEqual(file.populations.map(({ kind }) => kind), ["producer", "consumer"]);
 	assert.equal(file.populations[1].organisms.id.length, original.snapshot().species[1].count);
 	assert.deepEqual(Object.keys(file.populations[1].organisms), ["id", "cellId", "energy", "age", "parentId"]);
@@ -592,4 +592,17 @@ test("movement is a URL and run-file setting: on by default, off with consumerMo
 	moving.step(150);
 	const water = new Set(world.cells.filter((cell) => cell.biome === "Water" || cell.biome === "Lake").map((cell) => cell.id));
 	assert.ok(moving.exportRun().populations[1].organisms.cellId.every((cellId) => !water.has(cellId)));
+});
+
+test("a cell's consumers and the snapshot's consumer counts agree, apart from the producers", () => {
+	const simulation = createSimulation();
+	simulation.setWorld(extractSimulationInput(world));
+	simulation.configure({ seed: 7, founders: 200, consumers: 60, producerPreset: "evolving", dispersal: 0.2, speed: 10 });
+	simulation.step(5);
+	const { consumerCells, species } = simulation.snapshot();
+	assert.equal(consumerCells.count.reduce((total, count) => total + count, 0), species[1].count);
+	const cellId = consumerCells.count.findIndex((count) => count > 0);
+	const listed = simulation.inspectConsumers(cellId);
+	assert.equal(listed.length, consumerCells.count[cellId]);
+	assert.ok(listed.every((organism) => organism.cellId === cellId && organism.energy >= 0 && !("traits" in organism)));
 });

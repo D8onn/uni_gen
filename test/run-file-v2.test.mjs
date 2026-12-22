@@ -7,13 +7,16 @@ import { createSimulation } from "../src/utility/ecology/simulation.js";
 // A version 2 run file with consumers, saved by main before consumers moved (d42115b), with the world it was made on and what that run held at tick 237; see `test/fixtures/generate-run-v2.mjs`.
 const fixture = JSON.parse(readFileSync(new URL("./fixtures/run-v2.json", import.meta.url), "utf8"));
 
-// The same digest the generator took: everything the run holds except `params`, with what version 3 added (the two movement settings) taken out.
+// The same digest the generator took: everything the run holds except `params`, with what later versions added (the two movement settings, the consumer history series, the snapshot's `consumerCells`) taken out.
 function digest(simulation) {
-	const { params: _snapshotParams, ...snapshot } = simulation.snapshot();
+	const { params: _snapshotParams, consumerCells: _consumerCells, ...snapshot } = simulation.snapshot();
+	const { start, columns } = simulation.historySince(0);
+	const { consumerBirths: _births, consumerDeaths: _deaths, consumerEnergy: _energy, ...history } = columns;
 	const { params: _fileParams, ...file } = simulation.exportRun();
 	const { moveChance: _moveChance, moveCost: _moveCost, ...consumer } = file.effective.species[1];
-	const asVersion2 = { ...file, version: 2, effective: { ...file.effective, species: [file.effective.species[0], consumer] } };
-	const text = JSON.stringify({ snapshot, cells: fixture.landCells.map((id) => simulation.inspectCell(id)), history: simulation.historySince(0), file: asVersion2 }, (_key, value) => (ArrayBuffer.isView(value) ? Array.from(value) : value));
+	const { consumerBirths: _fileBirths, consumerDeaths: _fileDeaths, consumerEnergy: _fileEnergy, ...fileHistory } = file.history;
+	const asVersion2 = { ...file, version: 2, history: fileHistory, effective: { ...file.effective, species: [file.effective.species[0], consumer] } };
+	const text = JSON.stringify({ snapshot, cells: fixture.landCells.map((id) => simulation.inspectCell(id)), history: { start, columns: history }, file: asVersion2 }, (_key, value) => (ArrayBuffer.isView(value) ? Array.from(value) : value));
 	return createHash("sha256").update(text).digest("hex");
 }
 
@@ -31,7 +34,7 @@ test("a version 2 run file saved on main loads with movement off and replays ide
 
 	const simulation = load(fixture.run);
 	const file = simulation.exportRun();
-	assert.equal(file.version, 3);
+	assert.equal(file.version, 4);
 	assert.equal(file.effective.species[1].moveChance, 0);
 	assert.equal(file.effective.species[1].moveCost, 0.02);
 	assert.equal(simulation.snapshot().params.consumerMove, 0, "so the panel and URL say the run's consumers stay put");
@@ -40,7 +43,7 @@ test("a version 2 run file saved on main loads with movement off and replays ide
 	assert.equal(simulation.snapshot().summary.tick, fixture.expected.tick);
 	assert.equal(digest(simulation), fixture.expected.afterSave, "100 ticks later");
 
-	// Saved again as version 3 it still means the same run, and Reset keeps movement off.
+	// Saved again in the current version it still means the same run, and Reset keeps movement off.
 	const again = load(JSON.stringify(load(fixture.run).exportRun()));
 	again.step(100);
 	assert.equal(digest(again), fixture.expected.afterSave);

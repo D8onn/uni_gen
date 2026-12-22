@@ -11,9 +11,17 @@ const NONE_TO_CROWDED = [0x1c2733, 0x7a4fc4, 0xe0508a, 0xffd166];
 const EMPTY_CELL = 0x1c2733; // empty cells, and cells in no region, are drawn as a dark neutral
 const EMPTY_LAND_SHADE = 0.5; // with Show empty land, an empty land cell is its region's colour at this brightness
 
+// The species the list picks between; views of organisms, markers, and their counts show one at a time.
+export const SPECIES = [
+	{ id: "producer", label: "Producers" },
+	{ id: "consumer", label: "Consumers" },
+];
+const NO_TRAITS_NOTE = "Consumers have no inherited traits, so the globe is blank in this view. Pick Producers in Species to see it.";
+
 // `source` names where the values come from: `conditions` are the habitat's, and `live` ones (temperature and light, which follow the seasons) come from each snapshot; `cells` come from the simulation's snapshots.
 // `key` is the field to read when it differs from the id, and `scale(raw, maxPerCell)` turns it into a 0-1 value.
 // `occupiedOnly` draws cells without organisms as the neutral colour, and `categorical` colours by an integer id instead of a ramp.
+// `producerOnly` marks a view of inherited traits, which only producers have: it is blank for consumers.
 // `emptyLandOption` lets the `showEmptyLand` option dim empty land in its region's colour, and `help` explains the view in the panel.
 export const CELL_VIEWS = [
 	{ id: "biome", label: "Biome", help: "Each cell is coloured by its biome; river cells have their own colour, and lakes (inland water drawn at its surface level) are a slightly different blue from the ocean. Trees show only in this view." },
@@ -74,27 +82,29 @@ export const CELL_VIEWS = [
 		ramp: NONE_TO_CROWDED,
 		low: "0 none",
 		high: "1 cap (sqrt)",
-		help: "Organisms in each cell divided by the per-cell limit, on a square-root scale, so one organism shows against an empty cell. 0 none, 1 a full cell.",
+		help: "Organisms of the chosen species in each cell divided by the per-cell limit (which the species share), on a square-root scale, so one organism shows against an empty cell. 0 none, 1 a full cell.",
 	},
 	{
 		id: "temperatureOptimum",
 		label: "Temperature optimum",
 		source: "cells",
 		occupiedOnly: true,
+		producerOnly: true,
 		ramp: COLD_TO_HOT,
 		low: "0 cold-adapted",
 		high: "1 hot-adapted",
-		help: "The mean temperature optimum of the organisms in each cell, 0 (cold-adapted) to 1 (hot-adapted). Empty cells are dark.",
+		help: "The mean temperature optimum of the producers in each cell, 0 (cold-adapted) to 1 (hot-adapted). Empty cells are dark.",
 	},
 	{
 		id: "moistureOptimum",
 		label: "Moisture optimum",
 		source: "cells",
 		occupiedOnly: true,
+		producerOnly: true,
 		ramp: DRY_TO_WET,
 		low: "0 dry-adapted",
 		high: "1 wet-adapted",
-		help: "The mean moisture optimum of the organisms in each cell, 0 (dry-adapted) to 1 (wet-adapted). Empty cells are dark.",
+		help: "The mean moisture optimum of the producers in each cell, 0 (dry-adapted) to 1 (wet-adapted). Empty cells are dark.",
 	},
 	{
 		id: "region",
@@ -104,7 +114,7 @@ export const CELL_VIEWS = [
 		categorical: true,
 		emptyLandOption: true,
 		note: "Each colour is a separate land region that organisms cannot leave; water is dark, and empty land is dark or, with Show empty land, dimmed.",
-		help: "Each colour is a separate land region that organisms cannot leave. Dark cells hold no organisms; with Show empty land on, empty land is dimmed in its region's colour.",
+		help: "Each colour is a separate land region that organisms cannot leave. Dark cells hold no organisms of the chosen species; with Show empty land on, empty land is dimmed in its region's colour.",
 	},
 ];
 
@@ -148,8 +158,9 @@ const toCssHex = (hex) => `#${hex.toString(16).padStart(6, "0")}`;
 
 // The legend for a view: `{ title, stops, low, high }` (stops are CSS hex colours), `{ title, note }` for a view coloured by category,
 // or `{ title, swatches: [{ label, color }] }` for the biome view, one swatch per surface colour the renderer uses.
-export function getViewLegend(viewId) {
+export function getViewLegend(viewId, species = "producer") {
 	const view = getCellView(viewId);
+	if (view.producerOnly && species === "consumer") return { title: view.label, note: NO_TRAITS_NOTE };
 	if (viewId === "biome") return { title: view.label, swatches: [...SURFACE_COLORS].map(([label, hex]) => ({ label, color: toCssHex(hex) })) };
 	if (view.note) return { title: view.label, note: view.note };
 	return {
@@ -163,14 +174,20 @@ export function getViewLegend(viewId) {
 /**
  * Returns three sRGB floats (0-1) per cell id for a view. `conditions` is a habitat's `conditions` (a snapshot's `conditions` for the live views),
  * `cells` is a snapshot's per-cell arrays, and `maxPerCell` its organism limit per cell; each is only
- * needed by the views that read it. Views that colour only occupied cells also need `cells.count`. `showEmptyLand`
+ * needed by the views that read it. Views that colour only occupied cells also need `cells.count`. `cells` is the chosen
+ * `species`'s (consumers have no traits, so a `producerOnly` view is blank for them). `showEmptyLand`
  * colours empty land cells by their region, dimmed, in a view with `emptyLandOption`; water stays neutral.
  */
-export function computeCellColors(viewId, { world, conditions, cells, maxPerCell, showEmptyLand = false }) {
+export function computeCellColors(viewId, { world, conditions, cells, maxPerCell, showEmptyLand = false, species = "producer" }) {
 	const view = getCellView(viewId);
 	const colors = new Float32Array(world.cells.length * 3);
 	if (viewId === "biome") {
 		world.cells.forEach((cell, id) => colors.set(hexToRgb(SURFACE_COLORS.get(getSurfaceType(cell))), id * 3));
+		return colors;
+	}
+	if (view.producerOnly && species === "consumer") {
+		const blank = hexToRgb(EMPTY_CELL);
+		world.cells.forEach((_cell, id) => colors.set(blank, id * 3));
 		return colors;
 	}
 	const values = (view.source === "cells" ? cells : conditions)?.[view.key ?? viewId];

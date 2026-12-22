@@ -12,11 +12,12 @@ simulation.setWorld(extractSimulationInput(world));
 simulation.configure(params);
 simulation.step(10);
 const counts = simulation.snapshot().cells.count;
+const inspect = (cellId) => ({ ...simulation.inspectCell(cellId), consumers: simulation.inspectConsumers(cellId) });
 const rowsOf = (description) => Object.fromEntries(description.rows);
 
 test("a cell with organisms is described from the world and the worker's data", () => {
 	const cellId = counts.findIndex((count) => count > 1);
-	const data = simulation.inspectCell(cellId);
+	const data = { ...simulation.inspectCell(cellId), consumers: [{ id: 9, cellId, energy: 0.25, age: 3, parentId: null }] };
 	const cell = world.cells[cellId];
 	const description = describeCell(cell, data);
 	assert.equal(description.title, `Cell ${cellId}: ${cell.biome}`);
@@ -29,7 +30,8 @@ test("a cell with organisms is described from the world and the worker's data", 
 	assert.equal(rows.Water, `${data.resources.water.toFixed(2)} of ${data.capacity.water.toFixed(2)}`);
 	assert.equal(rows.Nutrients, `${data.resources.nutrients.toFixed(2)} of ${data.capacity.nutrients.toFixed(2)}`);
 	assert.equal(rows.Tick, "10");
-	const { organisms } = description;
+	const [organisms, consumers] = description.species;
+	assert.deepEqual(consumers, { id: "consumer", label: "Consumers", count: 1, traits: null, list: [{ id: 9, age: 3, energy: 0.25 }] });
 	assert.equal(organisms.count, counts[cellId]);
 	assert.equal(organisms.list.length, counts[cellId]);
 	organisms.list.forEach((listed, index) => {
@@ -42,8 +44,8 @@ test("a cell with organisms is described from the world and the worker's data", 
 
 test("an empty cell and an ocean cell show no organisms and no trait summary", () => {
 	const ocean = world.cells.find((cell) => cell.biome === "Water");
-	const description = describeCell(ocean, simulation.inspectCell(ocean.id));
-	assert.deepEqual(description.organisms, { count: 0, traits: null, list: [] });
+	const description = describeCell(ocean, inspect(ocean.id));
+	assert.deepEqual(description.species.map(({ count, traits, list }) => ({ count, traits, list })), [{ count: 0, traits: null, list: [] }, { count: 0, traits: null, list: [] }]);
 	assert.equal(description.title, `Cell ${ocean.id}: Water`);
 	assert.ok(rowsOf(description).Water.endsWith("of 1.00"), "ocean cells have a full water capacity");
 });
@@ -51,16 +53,16 @@ test("an empty cell and an ocean cell show no organisms and no trait summary", (
 test("before the worker answers only the world's facts are shown", () => {
 	const cell = world.cells[5];
 	const description = describeCell(cell, null);
-	assert.equal(description.organisms, null);
+	assert.equal(description.species, null);
 	assert.deepEqual(description.rows.map(([label]) => label), ["Elevation", "River", "Neighbors"]);
 });
 
 test("a lake cell shows its level and its simulation as water, with no organisms", () => {
 	const lake = world.cells.find((cell) => cell.biome === "Lake");
-	const description = describeCell(lake, simulation.inspectCell(lake.id));
+	const description = describeCell(lake, inspect(lake.id));
 	assert.equal(description.title, `Cell ${lake.id}: Lake`);
 	assert.equal(rowsOf(description)["Lake level"], lake.lakeLevel.toFixed(2));
-	assert.deepEqual(description.organisms, { count: 0, traits: null, list: [] });
+	assert.deepEqual(description.species.map(({ count, traits, list }) => ({ count, traits, list })), [{ count: 0, traits: null, list: [] }, { count: 0, traits: null, list: [] }]);
 	assert.ok(rowsOf(description).Water.endsWith("of 1.00"), "lake cells have a full water capacity");
 	assert.equal(rowsOf(describeCell(world.cells.find((cell) => cell.biome === "Grasslands"), null))["Lake level"], undefined);
 });
@@ -80,13 +82,14 @@ test("the description follows cells as ticks advance, including ones that empty"
 		simulation.step(1);
 		const live = simulation.snapshot().cells.count;
 		for (const cellId of watched) {
-			const description = describeCell(world.cells[cellId], simulation.inspectCell(cellId));
-			assert.equal(description.organisms.count, live[cellId], `cell ${cellId} at tick ${description.rows.find(([label]) => label === "Tick")[1]}`);
-			assert.equal(description.organisms.list.length, live[cellId]);
-			assert.equal(description.organisms.traits === null, live[cellId] === 0);
+			const description = describeCell(world.cells[cellId], inspect(cellId));
+			const [producers] = description.species;
+			assert.equal(producers.count, live[cellId], `cell ${cellId} at tick ${description.rows.find(([label]) => label === "Tick")[1]}`);
+			assert.equal(producers.list.length, live[cellId]);
+			assert.equal(producers.traits === null, live[cellId] === 0);
 			if (live[cellId] === 0) emptied += 1;
 		}
 	}
 	assert.ok(emptied > 0, "no watched cell emptied, so the test does not cover that case");
-	assert.equal(rowsOf(describeCell(world.cells[watched[0]], simulation.inspectCell(watched[0]))).Tick, "70");
+	assert.equal(rowsOf(describeCell(world.cells[watched[0]], inspect(watched[0]))).Tick, "70");
 });

@@ -1,7 +1,7 @@
 // The simulation panel: loading, playback buttons, Apply and Reset, the URL round trips, and the views with their legends.
 import { expect, test } from "@playwright/test";
 import { CELL_VIEWS, getViewLegend } from "../src/utility/planet/cellViews.js";
-import { field, openApp, readNumber, readTick, stats } from "./helpers.js";
+import { aimAt, field, inspector, openApp, readNumber, readTick, stats } from "./helpers.js";
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const panel = (page) => page.locator("section", { has: page.getByText("Simulation", { exact: true }) });
@@ -152,5 +152,47 @@ test("every view shows its legend and repaints the globe", async ({ page }) => {
 		shots.set(id, (await page.screenshot({ clip: globe })).toString("base64"));
 	}
 	expect(new Set(shots.values()).size, "every view paints the globe differently").toBe(CELL_VIEWS.length);
+	expect(errors).toEqual([]);
+});
+
+test("the species list switches the views and markers, and the inspector lists both species", async ({ page }) => {
+	const errors = await openApp(page, "?seed=42&founders=3000&consumers=250&consumerGrazing=0.05&speed=10");
+	const species = page.getByRole("combobox", { name: "Species" });
+	await expect(species.locator("option")).toHaveText(["Producers", "Consumers"]);
+	await page.getByRole("combobox", { name: "View", exact: true }).selectOption("density");
+	await expect(panel(page)).toContainText("30 × 100");
+	const globe = { x: 250, y: 150, width: 500, height: 400 }; // clear of the panels
+	const shot = async () => {
+		await page.waitForTimeout(600); // markers glide for a moment
+		return (await page.screenshot({ clip: globe })).toString("base64");
+	};
+	const producers = await shot();
+
+	await species.selectOption("consumer");
+	await expect(panel(page)).toContainText("3 × 100");
+	expect(await shot()).not.toBe(producers);
+	await page.getByRole("combobox", { name: "View", exact: true }).selectOption("temperatureOptimum");
+	await expect(panel(page)).toContainText("Consumers have no inherited traits");
+
+	// A cell that holds consumers, read from a marker, which stands on an occupied cell.
+	const cellId = await page.evaluate(async () => {
+		const { markers, world } = globalThis.__e2e;
+		const matrix = markers.matrixWorld.clone();
+		markers.getMatrixAt(0, matrix);
+		const [x, y, z] = matrix.elements.slice(12, 15);
+		const length = Math.hypot(x, y, z);
+		const toward = ({ center }) => (center[0] * x + center[1] * y + center[2] * z) / length;
+		return world.cells.reduce((best, cell) => (toward(cell) > toward(best) ? cell : best)).id;
+	});
+	await page.getByLabel("Organisms", { exact: false }).last().uncheck(); // a marker would take the click
+	const { x, y } = await aimAt(page, cellId);
+	await page.mouse.click(x, y);
+	await expect(inspector(page)).toContainText(`Cell ${cellId}:`);
+	await expect.poll(() => readNumber(inspector(page), "Consumers:")).toBeGreaterThan(0);
+	expect(await readNumber(inspector(page), "Producers:")).not.toBeNull();
+	await expect(inspector(page).getByRole("columnheader", { name: "energy" })).toBeVisible();
+
+	await species.selectOption("producer");
+	await expect(panel(page)).toContainText("30 × 100");
 	expect(errors).toEqual([]);
 });
