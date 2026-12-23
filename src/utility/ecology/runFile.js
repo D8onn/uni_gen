@@ -7,7 +7,7 @@ import { DEFAULT_SEASON } from "./seasons.js";
 import { validateSimulationParams } from "./simulationParams.js";
 
 export const RUN_FORMAT = "uni_gen-run";
-export const RUN_VERSION = 2;
+export const RUN_VERSION = 4;
 
 // The columns each kind of population keeps its organisms in (one array per field).
 const ORGANISM_COLUMNS = {
@@ -57,7 +57,7 @@ export function fingerprintWorld(world) {
 // The file's object for a run: `{ format, version, seed, worldFingerprint, params, effective, tick, nextId, populations, habitat, stop, history }`.
 // `effective` is `{ species, rates, season }` with every value the run used, so the run does not depend on the code's presets and defaults of the day it is loaded; `species` lists every species' settings in population order (the producer's, then the consumer's); `params` is what the panel and URL show.
 // Besides that only the state that changes is kept: the community's tick and one id counter, each population's `kind`, organisms (as one array per field), tallies and dispersal counts, the habitat's resource stocks, and the history; the rest is built again from `effective` and the world.
-// Version 1 held the one producer population as `population`, with its own `nextId`, and `effective.species` was that species' settings; `parseRunFile` converts it.
+// Version 2 had no consumer movement settings, and version 1 held the one producer population as `population`, with its own `nextId`, and `effective.species` was that species' settings; `parseRunFile` converts both.
 export function createRunFile({ params, effective, worldFingerprint, community, habitat, spent, extinctTick, history }) {
 	return {
 		format: RUN_FORMAT,
@@ -89,7 +89,7 @@ export function createRunFile({ params, effective, worldFingerprint, community, 
  */
 function convertVersion1(file) {
 	const { population, effective, history } = file;
-	const converted = { ...file, version: RUN_VERSION };
+	const converted = { ...file, version: 2 };
 	delete converted.population;
 	if (isObject(effective)) converted.effective = { ...effective, species: [effective.species, { ...DEFAULT_CONSUMER }] };
 	if (isObject(population)) {
@@ -99,6 +99,28 @@ function convertVersion1(file) {
 		converted.populations = [{ kind: "producer", ...kept }, consumers];
 	}
 	if (isObject(history)) converted.history = { ...history, consumers: Array.isArray(history.tick) ? history.tick.map(() => 0) : [] };
+	return converted;
+}
+
+// A version 2 file's object as a version 3 one, losslessly: version 2 consumers did not move, so the consumer settings get a move chance of 0 (the move cost, which then never applies, is the default).
+function convertVersion2(file) {
+	const converted = { ...file, version: 3 };
+	const { effective } = file;
+	if (isObject(effective) && Array.isArray(effective.species) && isObject(effective.species[1])) {
+		const [producer, consumer, ...others] = effective.species;
+		converted.effective = { ...effective, species: [producer, { ...consumer, moveChance: 0, moveCost: DEFAULT_CONSUMER.moveCost }, ...others] };
+	}
+	return converted;
+}
+
+// A version 3 file's object as a version 4 one, losslessly: the consumer series version 3 did not record are null in every sample it holds, not made up.
+function convertVersion3(file) {
+	const converted = { ...file, version: RUN_VERSION };
+	const { history } = file;
+	if (isObject(history)) {
+		const unrecorded = () => (Array.isArray(history.tick) ? history.tick.map(() => null) : []);
+		converted.history = { ...history, consumerBirths: unrecorded(), consumerDeaths: unrecorded(), consumerEnergy: unrecorded() };
+	}
 	return converted;
 }
 
@@ -112,7 +134,7 @@ export function runFileName({ seed, tick }) {
 }
 
 /**
- * Reads the file's text (version 1 is converted to version 2, see `createRunFile`) and checks its format, version, and world (`{ seed, worldFingerprint }` of the world it must fit), and its settings and tick;
+ * Reads the file's text (versions 1 to 3 are converted to version 4, see `createRunFile`) and checks its format, version, and world (`{ seed, worldFingerprint }` of the world it must fit), and its settings and tick;
  * returns the file's object, with `params` validated. The state inside is checked by `restoreCommunity`, `restoreHabitat`, and `validateHistory`.
  * Throws a RangeError with a message fit to show to the user.
  */
@@ -124,8 +146,10 @@ export function parseRunFile(text, { seed, worldFingerprint }) {
 		reject("The file is not valid JSON, so it is not a saved run.");
 	}
 	if (!isObject(file) || file.format !== RUN_FORMAT) reject(`The file is not a ${RUN_FORMAT} file.`);
-	if (file.version !== RUN_VERSION && file.version !== 1) reject(`The file is version ${JSON.stringify(file.version)} of the ${RUN_FORMAT} format; this page reads versions 1 and ${RUN_VERSION}.`);
+	if (![1, 2, 3, RUN_VERSION].includes(file.version)) reject(`The file is version ${JSON.stringify(file.version)} of the ${RUN_FORMAT} format; this page reads versions 1, 2, 3 and ${RUN_VERSION}.`);
 	if (file.version === 1) file = convertVersion1(file);
+	if (file.version === 2) file = convertVersion2(file);
+	if (file.version === 3) file = convertVersion3(file);
 	if (file.seed !== seed) reject(`The run was saved for seed ${JSON.stringify(file.seed)}, but this page has the world of seed ${seed}.`);
 	if (file.worldFingerprint !== worldFingerprint) reject(`The run was saved on a different world than this page's (seed ${seed} either way, but the world has changed since, for example when world generation was updated).`);
 	if (!isObject(file.params)) reject("The file has no settings.");
@@ -256,6 +280,9 @@ export function restoreHabitat(habitat, data, tick) {
 	}
 }
 
+// Null in the samples of a file saved before they were recorded.
+const COUNT_OR_NULL_COLUMNS = new Set(["consumerBirths", "consumerDeaths"]);
+
 // The file's history as clean columns, checked to hold the samples a run at `tick` has (one every `HISTORY_INTERVAL` ticks from tick 0); throws a RangeError otherwise.
 export function validateHistory(data, tick) {
 	const length = Math.floor(tick / HISTORY_INTERVAL) + 1;
@@ -263,7 +290,7 @@ export function validateHistory(data, tick) {
 	for (const column of HISTORY_COLUMNS) {
 		const values = data[column];
 		if (!Array.isArray(values) || values.length !== length) reject(`The file's history should have ${length} samples in each column for tick ${tick}.`);
-		const valid = column === "tick" ? (value, index) => value === index * HISTORY_INTERVAL : column === "consumers" ? isCount : (value) => value === null || Number.isFinite(value);
+		const valid = column === "tick" ? (value, index) => value === index * HISTORY_INTERVAL : column === "consumers" ? isCount : COUNT_OR_NULL_COLUMNS.has(column) ? (value) => value === null || isCount(value) : (value) => value === null || Number.isFinite(value);
 		if (!values.every(valid)) reject(`The file's history column ${column} is malformed.`);
 		history[column] = [...values];
 	}

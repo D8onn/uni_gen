@@ -29,6 +29,9 @@ function reported({ summary, species, groups }) {
 		temperatureDivergence: groups.divergence?.temperatureOptimum.betweenShare ?? null,
 		moistureDivergence: groups.divergence?.moistureOptimum.betweenShare ?? null,
 		consumers: species[1].count,
+		consumerBirths: species[1].totals.births,
+		consumerDeaths: sum(species[1].totals.deaths),
+		consumerEnergy: species[1].count === 0 ? null : species[1].totalEnergy / species[1].count,
 	};
 }
 function rowOf(columns, index) {
@@ -203,7 +206,7 @@ test("a page replaying or restarting an increment keeps exactly the worker's his
 });
 
 test("CSV has a header, one row per sample, and an empty value for a null", () => {
-	assert.equal(historyToCsv(createHistory()), "tick,count,temperatureOptimum,moistureOptimum,births,deaths,temperatureDivergence,moistureDivergence,consumers\n");
+	assert.equal(historyToCsv(createHistory()), "tick,count,temperatureOptimum,moistureOptimum,births,deaths,temperatureDivergence,moistureDivergence,consumers,consumerBirths,consumerDeaths,consumerEnergy\n");
 	const history = createHistory();
 	applyIncrement(history, {
 		start: 0,
@@ -217,11 +220,14 @@ test("CSV has a header, one row per sample, and an empty value for a null", () =
 			temperatureDivergence: [null, null],
 			moistureDivergence: [null, 0.125],
 			consumers: [20, 4],
+			consumerBirths: [0, 3],
+			consumerDeaths: [0, null],
+			consumerEnergy: [0.5, null],
 		},
 	});
 	assert.equal(
 		historyToCsv(history),
-		"tick,count,temperatureOptimum,moistureOptimum,births,deaths,temperatureDivergence,moistureDivergence,consumers\n0,60,0.5,0.5,0,0,,,20\n10,0,,,12,72,,0.125,4\n"
+		"tick,count,temperatureOptimum,moistureOptimum,births,deaths,temperatureDivergence,moistureDivergence,consumers,consumerBirths,consumerDeaths,consumerEnergy\n0,60,0.5,0.5,0,0,,,20,0,0,0.5\n10,0,,,12,72,,0.125,4,3,,\n"
 	);
 });
 
@@ -237,6 +243,18 @@ test("the consumer series is the consumers alive at each sample, and zero in a r
 	}
 	assert.equal(expected[0], 40);
 	assert.deepEqual(simulation.historySince(0).columns.consumers, expected);
+});
+
+test("the consumer births, deaths and mean energy series follow the consumers", () => {
+	const simulation = createLoadedSimulation({ ...PARAMS, founders: 300, consumers: 40, consumerGrazing: 0.05 });
+	const expected = [reported(simulation.snapshot())];
+	for (let tick = 1; tick <= 100; tick++) {
+		simulation.step(1);
+		if (tick % HISTORY_INTERVAL === 0) expected.push(reported(simulation.snapshot()));
+	}
+	const { columns } = simulation.historySince(0);
+	expected.forEach((row, index) => assert.deepEqual(rowOf(columns, index), row, `sample ${index}`));
+	assert.ok(columns.consumerDeaths.at(-1) > 0 && columns.consumerEnergy[0] > 0);
 });
 
 test("the CSV of a real run parses back to the same series", () => {

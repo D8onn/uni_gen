@@ -31,10 +31,12 @@ const STILL = { growthRate: 0, maintenance: 0, mortalityChance: 0, reproductionC
 const NO_REGENERATION = { water: { regeneration: 0, spread: 0 }, nutrients: { regeneration: 0, spread: 0 } };
 const close = (actual, expected, message) => assert.ok(Math.abs(actual - expected) < 1e-12, `${message}: ${actual} is not ${expected}`);
 
-// A community of an empty producer species and an empty consumer species, filled by hand: `producers` and `consumers` are `[cellId, biomass or energy, age]`.
-function build({ cells = 2, producers = [], consumers = [], producer = STILL, consumer = {}, ...options }) {
-	const world = lineWorld(cells);
-	const community = createCommunity(world, { seed: 1, members: [{ species: producer }, { kind: "consumer", species: consumer }], ...options });
+// Consumers that stay put, for the tests of grazing, energy, and breeding.
+const PUT = { moveChance: 0 };
+
+// A community of an empty producer species and an empty consumer species, filled by hand: `producers` and `consumers` are `[cellId, biomass or energy, age]`. The consumers stay put unless `consumer` says otherwise.
+function build({ cells = 2, producers = [], consumers = [], producer = STILL, consumer = {}, world = lineWorld(cells), seed = 1, ...options }) {
+	const community = createCommunity(world, { seed, members: [{ species: producer }, { kind: "consumer", species: { ...PUT, ...consumer } }], ...options });
 	const [producerPopulation, consumerPopulation] = community.populations;
 	for (const [cellId, biomass] of producers) {
 		producerPopulation.organisms.push({ id: community.nextId++, cellId, biomass, age: 0, parentId: null, traits: { ...producerPopulation.species.founderTraits } });
@@ -168,9 +170,9 @@ test("producers' offspring are admitted before consumers', and they compete for 
 	assert.deepEqual([room.producerPopulation.organisms.length, room.consumerPopulation.organisms.length], [2, 2]);
 });
 
-test("consumers do not move: they and their children stay in the cells they started in", () => {
+test("with a move chance of 0 consumers and their children stay in the cells they started in", () => {
 	const world = lineWorld(5);
-	const community = createCommunity(world, { seed: 3, members: [{ initialCount: 40, species: { dispersalChance: 0.5 } }, { kind: "consumer", initialCount: 6, placement: [2] }] });
+	const community = createCommunity(world, { seed: 3, members: [{ initialCount: 40, species: { dispersalChance: 0.5 } }, { kind: "consumer", initialCount: 6, placement: [2], species: PUT }] });
 	assert.throws(() => createCommunity(world, { members: [{ initialCount: 1 }, { kind: "consumer", initialCount: 1, placement: [9] }] }), /Start cell 9 is not on the globe/);
 	const habitat = createHabitat(world);
 	stepCommunity(community, habitat, 80);
@@ -326,7 +328,7 @@ test("a saved run with consumers loads and continues identically, with ids uniqu
 	const original = simulate();
 	original.step(137);
 	const file = original.exportRun();
-	assert.equal(file.version, 2);
+	assert.equal(file.version, 4);
 	assert.deepEqual(file.populations.map(({ kind }) => kind), ["producer", "consumer"]);
 	assert.equal(file.populations[1].organisms.id.length, original.snapshot().species[1].count);
 	assert.deepEqual(Object.keys(file.populations[1].organisms), ["id", "cellId", "energy", "age", "parentId"]);
@@ -476,4 +478,131 @@ test("consumers are a URL setting left out when 0, and the rates are advanced se
 	assert.deepEqual(validateSimulationParams({ ...base, consumerGrazing: 0.02, consumerMaxAge: 300, consumerReproduction: 1 }), base, "the defaults are left out");
 	assert.throws(() => validateSimulationParams({ ...base, consumers: 100001 }), /consumers must be an integer from 0 to 100000/);
 	assert.throws(() => validateSimulationParams({ ...base, consumers: "5" }), /consumers must be an integer/);
+});
+
+// A middle cell of land (0) with `biomes[i]` as the biome of its neighbour i + 1; the neighbours link only back to it, and are listed out of order.
+function starWorld(biomes) {
+	const cell = (id, biome, neighbors) => ({ id, latitude: 0, temperature: 1, moisture: 1, biome, neighbors });
+	return { cells: [cell(0, "Grassland", biomes.map((_, index) => biomes.length - index)), ...biomes.map((biome, index) => cell(index + 1, biome, [0]))] };
+}
+
+const cellsOf = (population) => population.organisms.map(({ cellId }) => cellId);
+
+test("movement is on by default: a consumer walks with chance 0.05 and pays 0.02", () => {
+	const community = createCommunity(lineWorld(2), { seed: 1, members: [{}, { kind: "consumer" }] });
+	assert.equal(community.populations[1].species.moveChance, 0.05);
+	assert.equal(community.populations[1].species.moveCost, 0.02);
+});
+
+test("a moving consumer pays the cost and grazes the cell it arrives in, while the tick-start view keeps where it was", () => {
+	const { community, producerPopulation, consumerPopulation, habitat } = build({ producers: [[1, 0.8]], consumers: [[0, 0.5]], consumer: { moveChance: 1 } });
+	stepCommunity(community, habitat);
+	const [consumer] = consumerPopulation.organisms;
+	assert.equal(consumer.cellId, 1);
+	close(consumer.energy, 0.5 - 0.02 + 0.5 * (0.02 * 0.8) - 0.005, "cost, then the new cell's 2%, less upkeep");
+	close(producerPopulation.organisms[0].biomass, 0.8 * 0.98, "the producer in the new cell was grazed");
+	assert.equal(community.views[1].count[0], 1);
+	assert.equal(community.views[1].count[1], 0);
+
+	// Consumers that arrive share the cell's bite with those already there, and the cell left behind is not grazed.
+	const two = build({ producers: [[0, 0.4], [1, 0.8]], consumers: [[0, 0.5], [1, 0.5]], consumer: { moveChance: 1 } });
+	stepCommunity(two.community, two.habitat);
+	assert.deepEqual(cellsOf(two.consumerPopulation), [1, 0], "they swap");
+	close(two.consumerPopulation.organisms[0].energy, 0.5 - 0.02 + 0.5 * (0.02 * 0.8) - 0.005, "first eats in cell 1");
+	close(two.consumerPopulation.organisms[1].energy, 0.5 - 0.02 + 0.5 * (0.02 * 0.4) - 0.005, "second eats in cell 0");
+});
+
+test("the move cost can starve a consumer, but what it eats on arrival counts first", () => {
+	const starved = build({ consumers: [[0, 0.02]], consumer: { moveChance: 1 } });
+	stepCommunity(starved.community, starved.habitat);
+	assert.equal(starved.consumerPopulation.organisms.length, 0);
+	assert.equal(starved.consumerPopulation.lastTick.deaths.starvation, 1);
+	const fed = build({ producers: [[1, 1]], consumers: [[0, 0.02]], consumer: { moveChance: 1 } });
+	stepCommunity(fed.community, fed.habitat);
+	assert.equal(fed.consumerPopulation.organisms.length, 1, "0.02 - 0.02 + 0.01 - 0.005 is above 0");
+});
+
+test("a consumer never crosses water or a lake, and picks among its land neighbours", () => {
+	const barred = build({ world: starWorld(["Water", "Lake"]), consumers: [[0, 0.5]], consumer: { moveChance: 1 } });
+	stepCommunity(barred.community, barred.habitat, 20);
+	assert.deepEqual(cellsOf(barred.consumerPopulation), [0]);
+	close(barred.consumerPopulation.organisms[0].energy, 0.5 - 20 * 0.005, "upkeep only: no move, no cost");
+
+	const open = build({ world: starWorld(["Water", "Grassland", "Lake", "Forest", "Mountains"]), consumers: Array.from({ length: 45 }, () => [0, 0.5]), consumer: { moveChance: 1 } });
+	stepCommunity(open.community, open.habitat);
+	const targets = cellsOf(open.consumerPopulation);
+	assert.deepEqual([...new Set(targets)].sort((a, b) => a - b), [2, 4, 5], "every land neighbour, and no other cell");
+});
+
+test("a full target refuses the move, which then costs nothing; earlier ids are admitted first", () => {
+	// Room for two in a cell, one producer in cell 1: only the first consumer fits.
+	const { community, consumerPopulation, habitat } = build({ maxPerCell: 2, producers: [[1, 0.5]], consumers: [[0, 0.5], [0, 0.5]], consumer: { moveChance: 1 } });
+	stepCommunity(community, habitat);
+	assert.deepEqual(cellsOf(consumerPopulation), [1, 0]);
+	close(consumerPopulation.organisms[1].energy, 0.5 - 0.005, "refused: upkeep only");
+
+	// A slot freed by an earlier mover can be taken by a later one in the same tick.
+	const freed = build({ maxPerCell: 1, consumers: [[0, 0.5], [1, 0.5]], consumer: { moveChance: 1 } });
+	stepCommunity(freed.community, freed.habitat);
+	assert.deepEqual(cellsOf(freed.consumerPopulation), [0, 1], "cell 1 is full for the first, and cell 0 is still full for the second");
+	const chain = build({ cells: 3, maxPerCell: 1, consumers: [[2, 0.5]], consumer: { moveChance: 1 } });
+	chain.consumerPopulation.organisms.push({ id: chain.community.nextId++, cellId: 1, energy: 0.5, age: 0, parentId: null });
+	stepCommunity(chain.community, chain.habitat);
+	assert.equal(new Set(cellsOf(chain.consumerPopulation)).size, 2, "never two in a cell");
+});
+
+test("each consumer's walk depends only on the seed, the tick, and its id", () => {
+	const world = lineWorld(30);
+	const walk = (consumers, seed = 9) => {
+		const built = build({ world, seed, consumers, consumer: { moveChance: 0.5, moveCost: 0, upkeep: 0 } });
+		const paths = built.consumerPopulation.organisms.map(({ id }) => [id, []]);
+		const byId = new Map(paths);
+		for (let tick = 0; tick < 40; tick++) {
+			stepCommunity(built.community, built.habitat);
+			for (const { id, cellId } of built.consumerPopulation.organisms) byId.get(id).push(cellId);
+		}
+		return paths.map(([, path]) => path);
+	};
+	const alone = walk([[15, 0.5]]);
+	assert.deepEqual(walk([[15, 0.5]]), alone);
+	assert.deepEqual(walk([[15, 0.5], [3, 0.5]])[0], alone[0], "another consumer does not change the first one's draws");
+	assert.notDeepEqual(walk([[15, 0.5]], 10), alone);
+	const moves = alone[0].filter((cellId, index) => cellId !== (index === 0 ? 15 : alone[0][index - 1])).length;
+	assert.ok(moves > 5 && moves < 35, `about half of 40 ticks move, not ${moves}`);
+});
+
+test("movement is a URL and run-file setting: on by default, off with consumerMove=0", () => {
+	const base = { seed: 7, founders: 60, consumers: 5, producerPreset: "evolving", dispersal: 0.2, speed: 10 };
+	assert.deepEqual(validateSimulationParams({ ...base, consumerMove: 0.05, consumerMoveCost: 0.02 }), base);
+	const off = parseSimulationParams(toSearchParams({ ...base, consumerMove: 0, consumerMoveCost: 0.5 }));
+	assert.deepEqual([off.consumerMove, off.consumerMoveCost], [0, 0.5]);
+	assert.throws(() => validateSimulationParams({ ...base, consumerMove: 2 }), /consumerMove must be a number from 0 to 1/);
+	assert.throws(() => validateSimulationParams({ ...base, consumerMoveCost: -1 }), /consumerMoveCost must/);
+
+	const moving = simulate();
+	const still = simulate({ ...PARAMS, consumerMove: 0 });
+	const start = moving.exportRun().populations[1].organisms.cellId;
+	moving.step(1);
+	still.step(1);
+	assert.equal(moving.exportRun().effective.species[1].moveChance, 0.05);
+	assert.equal(still.exportRun().effective.species[1].moveChance, 0);
+	assert.ok(moving.exportRun().populations[1].organisms.cellId.some((cellId, index) => cellId !== start[index]), "some of 80 consumers moved");
+	assert.deepEqual(still.exportRun().populations[1].organisms.cellId.slice(0, 80), start);
+
+	moving.step(150);
+	const water = new Set(world.cells.filter((cell) => cell.biome === "Water" || cell.biome === "Lake").map((cell) => cell.id));
+	assert.ok(moving.exportRun().populations[1].organisms.cellId.every((cellId) => !water.has(cellId)));
+});
+
+test("a cell's consumers and the snapshot's consumer counts agree, apart from the producers", () => {
+	const simulation = createSimulation();
+	simulation.setWorld(extractSimulationInput(world));
+	simulation.configure({ seed: 7, founders: 200, consumers: 60, producerPreset: "evolving", dispersal: 0.2, speed: 10 });
+	simulation.step(5);
+	const { consumerCells, species } = simulation.snapshot();
+	assert.equal(consumerCells.count.reduce((total, count) => total + count, 0), species[1].count);
+	const cellId = consumerCells.count.findIndex((count) => count > 0);
+	const listed = simulation.inspectConsumers(cellId);
+	assert.equal(listed.length, consumerCells.count[cellId]);
+	assert.ok(listed.every((organism) => organism.cellId === cellId && organism.energy >= 0 && !("traits" in organism)));
 });

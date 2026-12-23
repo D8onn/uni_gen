@@ -28,7 +28,7 @@ test("hovering shows a tooltip joined to the cell's centre, and it hides while o
 	const { x, y } = await aimAt(page, cellId);
 	await page.mouse.move(x + 2, y + 2);
 	await expect(tooltip(page)).toContainText(`Cell ${cellId}:`);
-	for (const label of ["Organisms", "Temperature", "Moisture", "Light"]) await expect(tooltip(page)).toContainText(label);
+	for (const label of ["Producers", "Consumers", "Temperature", "Moisture", "Light"]) await expect(tooltip(page)).toContainText(label);
 	await expect.poll(async () => near(Number(await anchor(page).getAttribute("cx")), x) && near(Number(await anchor(page).getAttribute("cy")), y)).toBe(true);
 
 	await page.mouse.down();
@@ -50,7 +50,7 @@ test("a marker click shows its group, a hidden marker is not clickable, and terr
 	const errors = await openApp(page); // 300 founders: 3 markers of 100
 	const { x, y } = await aimAtMarker(page);
 	await page.mouse.click(x, y);
-	await expect(inspector(page)).toContainText("Marker: 100 organisms");
+	await expect(inspector(page)).toContainText("Marker: 100 producers");
 	await expect(inspector(page)).toContainText("Patch");
 
 	await page.getByLabel("Organisms", { exact: false }).last().uncheck(); // hides the markers
@@ -58,7 +58,7 @@ test("a marker click shows its group, a hidden marker is not clickable, and terr
 	await expect(inspector(page)).toContainText(/Cell \d+:/);
 	await page.getByLabel("Organisms", { exact: false }).last().check();
 	await page.mouse.click(x, y);
-	await expect(inspector(page)).toContainText("Marker: 100 organisms");
+	await expect(inspector(page)).toContainText("Marker: 100 producers");
 
 	await page.mouse.click(10, 10); // empty space clears it
 	await expect(inspector(page)).toBeHidden();
@@ -195,7 +195,7 @@ test("hiding the markers hides a selected group's patch, and showing them brings
 	await openApp(page);
 	const { x, y } = await aimAtMarker(page);
 	await page.mouse.click(x, y);
-	await expect(inspector(page)).toContainText("Marker: 100 organisms");
+	await expect(inspector(page)).toContainText("Marker: 100 producers");
 	const patchShown = () => page.evaluate(() => globalThis.__e2e.groupPatch.visible);
 	expect(await patchShown()).toBe(true);
 	await page.getByLabel("Organisms", { exact: false }).last().uncheck();

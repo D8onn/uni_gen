@@ -37,7 +37,7 @@ export const EVOLVING_PRODUCER = {
 export const DEATH_CAUSES = ["starvation", "oldAge", "mortality"];
 
 // A consumer eats `grazing` of its cell's producer biomass per tick (the cell's consumers share it), turns `efficiency` energy per unit of biomass eaten into energy, pays `upkeep` a tick,
-// and at `reproductionEnergy` gives a child `offspringEnergy` of its own; consumers move nowhere and have no random mortality. Energy is in the units of biomass.
+// and at `reproductionEnergy` gives a child `offspringEnergy` of its own; before it eats, with `moveChance` it walks to a random land neighbour for `moveCost` energy; it has no random mortality. Energy is in the units of biomass.
 export const DEFAULT_CONSUMER = {
 	grazing: 0.02,
 	efficiency: 0.5,
@@ -45,6 +45,8 @@ export const DEFAULT_CONSUMER = {
 	reproductionEnergy: 1,
 	offspringEnergy: 0.5,
 	maxAge: 300,
+	moveChance: 0.05,
+	moveCost: 0.02,
 };
 export const CONSUMER_KINDS = {
 	grazing: "fraction",
@@ -53,6 +55,8 @@ export const CONSUMER_KINDS = {
 	reproductionEnergy: "nonNegative",
 	offspringEnergy: "nonNegative",
 	maxAge: "count",
+	moveChance: "fraction",
+	moveCost: "nonNegative",
 };
 export const ORGANISM_KINDS = ["producer", "consumer"];
 
@@ -181,12 +185,14 @@ const communityOf = new WeakMap();
  * - `maxPerCell` and `maxOrganisms`: one cap per cell and one on the whole community, plain properties set when the community is made (from the first species) and read by every species, which all offspring are admitted against (earlier populations first, then in parent-id order);
  * - `views`: one cell view per species, indexed like `populations`, as they were at the start of the latest tick (see `getCellViews`);
  * - `tick` and `habitable` (which cells are land), which each population also reads.
- * A tick runs in this order. (1) The views are built, one per species, before anything changes. (2) The consumer species, if any, acts: it grazes the producers in its cells, reading the producer views, and its organisms gain energy, pay upkeep, age, and die or are marked to reproduce.
+ * A tick runs in this order. (1) The views are built, one per species, before anything changes. (2) The consumer species, if any, acts: its organisms walk, then it grazes the producers in its cells, reading the producer views, and its organisms gain energy, pay upkeep, age, and die or are marked to reproduce.
  * (3) The producers feed from the habitat's stocks, grow, die and are marked to reproduce, on the biomass that is left after grazing, in population order. (4) All offspring are admitted against the shared caps in population order, parents in id order.
- * (5) The habitat steps once. Nothing in a tick depends on the order of organisms within a species except the order of ids, and a consumer species uses no random draws.
+ * (5) The habitat steps once. Nothing in a tick depends on the order of organisms within a species except the order of ids.
+ * Movement: each consumer, in id order, moves with probability `moveChance` to a uniformly chosen land neighbour (water and lakes are barriers) and pays `moveCost` energy. A target already holding `maxPerCell` organisms
+ * (every species, as at the start of the tick and updated by the moves before this one) refuses the move, which then costs nothing. The draws are the consumer's own stream for the tick; with `moveChance` 0 none are made.
  * Grazing: a cell's consumers together eat `grazing` of the cell's producer biomass at the start of the tick (summed over the producer species), each an equal share; every producer in the cell gives up `grazing` of its own biomass, so what is taken is in proportion to biomass.
  * A consumer then gains `efficiency` energy per unit eaten and pays `upkeep`; it dies at energy 0 or less (`starvation`) or at age `maxAge` (`oldAge`); a survivor with at least `reproductionEnergy` gives a child in its own cell `offspringEnergy` of its energy
- * if the cell and community caps admit it. Consumers do not move, so grazing never leaves a cell.
+ * if the cell and community caps admit it. A consumer grazes the cell it is in after moving.
  *
  * Places each species' founders and returns the community. `members` has one entry per species, `{ kind, initialCount, species, placement }` as `createPopulation` takes them (`kind` is `"producer"` by default, and the first member must be a producer;
  * `species` being overrides of `DEFAULT_PRODUCER` or, for a consumer, `DEFAULT_CONSUMER`); founders go on seeded random land cells (biome other than "Water" and "Lake"), or, with `placement` (an array of cell ids), only on those land cells,
@@ -354,10 +360,10 @@ function inheritTraits(traits, species, random) {
 	return inherited;
 }
 
-// With dispersalChance, the offspring targets a uniformly chosen land neighbor (sorted by id); water is a barrier.
-function offspringCell(population, habitat, cellId, random) {
-	if (population.species.dispersalChance === 0 || random() >= population.species.dispersalChance) return cellId;
-	const landNeighbors = habitat.neighbors[cellId].filter((id) => population.habitable[id]).sort((a, b) => a - b);
+// With probability `chance`, a uniformly chosen land neighbor of the cell (sorted by id), else the cell itself; water is a barrier.
+function randomStep(habitable, neighbors, cellId, chance, random) {
+	if (chance === 0 || random() >= chance) return cellId;
+	const landNeighbors = neighbors[cellId].filter((id) => habitable[id]).sort((a, b) => a - b);
 	if (landNeighbors.length === 0) return cellId;
 	return landNeighbors[Math.floor(random() * landNeighbors.length)];
 }
@@ -392,17 +398,37 @@ export function getCellViews(community) {
 	return community.populations.map((population) => viewOf(scanCells(population)));
 }
 
-// The consumer phase of a tick, before the producers feed. `scans` are the tick-start scans. The cell's consumers share `grazing` of the cell's tick-start producer biomass, each an equal part,
+// The consumers' random walk, before they eat (see `createCommunity`); `scans` are the tick-start scans, which are only read.
+function moveConsumers(community, neighbors, consumers, scans) {
+	const { species, organisms } = consumers;
+	const { seed, tick, habitable, maxPerCell } = community;
+	const occupants = new Int32Array(habitable.length);
+	for (const { count, occupied } of scans) for (const cellId of occupied) occupants[cellId] += count[cellId];
+	for (const organism of organisms) {
+		const target = randomStep(habitable, neighbors, organism.cellId, species.moveChance, organismRandom(seed, tick, organism.id));
+		if (target === organism.cellId || occupants[target] >= maxPerCell) continue;
+		occupants[organism.cellId] -= 1;
+		occupants[target] += 1;
+		organism.cellId = target;
+		organism.energy -= species.moveCost;
+	}
+}
+
+// The consumer phase of a tick, before the producers feed. `scans` are the tick-start scans. The consumers walk first. The cell's consumers then share `grazing` of the cell's tick-start producer biomass, each an equal part,
 // and every producer in a cell with consumers gives up `grazing` of its own biomass. Then each consumer, in id order, gains energy for what it ate, pays upkeep, ages, and dies or is marked to reproduce (it reproduces deterministically).
 // Returns the consumers that survive, the ones that will bear a child, the tally of deaths, and the scans for the producers to feed from: the tick-start ones with the biomass of the grazed cells summed again
 // (in organism order, as a new scan would, so the same numbers), as copies, since the tick-start scans are the views and a view is never changed.
-function stepConsumers(populations, scans, index) {
+function stepConsumers(community, neighbors, scans, index) {
+	const { populations } = community;
 	const { species, organisms } = populations[index];
 	const tally = emptyTally();
 	const alive = [];
 	const willBear = [];
 	if (organisms.length === 0) return { tally, alive, willBear, scans };
-	const consumersPerCell = scans[index].count;
+	if (species.moveChance > 0) moveConsumers(community, neighbors, populations[index], scans);
+	// Where the consumers eat: where they are after walking.
+	const eating = species.moveChance > 0 ? scanCells(populations[index]) : scans[index];
+	const consumersPerCell = eating.count;
 	const producerAts = populations.flatMap(({ kind }, at) => (kind === "consumer" ? [] : [at]));
 	let producerBiomass = scans[producerAts[0]].biomass;
 	if (producerAts.length > 1) {
@@ -413,7 +439,7 @@ function stepConsumers(populations, scans, index) {
 	const grazed = scans.slice();
 	for (const at of producerAts) {
 		const biomass = scans[at].biomass.slice();
-		for (const cellId of scans[index].occupied) biomass[cellId] = 0;
+		for (const cellId of eating.occupied) biomass[cellId] = 0;
 		grazed[at] = { ...scans[at], biomass };
 		for (const organism of populations[at].organisms) {
 			const { cellId } = organism;
@@ -451,7 +477,7 @@ function stepOnce(community, habitat) {
 	const consumerIndex = populations.findIndex(({ kind }) => kind === "consumer");
 	let scans = tickStart;
 	if (consumerIndex >= 0) {
-		const { tally, alive, willBear, scans: grazed } = stepConsumers(populations, tickStart, consumerIndex);
+		const { tally, alive, willBear, scans: grazed } = stepConsumers(community, habitat.neighbors, tickStart, consumerIndex);
 		tallies[consumerIndex] = tally;
 		survivors[consumerIndex] = alive;
 		parents[consumerIndex] = willBear;
@@ -525,7 +551,7 @@ function stepOnce(community, habitat) {
 		} else {
 			for (const { parent, random } of parents[index]) {
 				const traits = inheritTraits(parent.traits, species, random);
-				let cellId = offspringCell(population, habitat, parent.cellId, random);
+				let cellId = randomStep(habitable, habitat.neighbors, parent.cellId, species.dispersalChance, random);
 				if (cellCounts[cellId] >= maxPerCell) cellId = parent.cellId;
 				const count = cellCounts[cellId];
 				if (count >= maxPerCell || total >= maxOrganisms) continue;
