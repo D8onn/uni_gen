@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Vector3 } from "three";
 import {
+	addRiverMoisture,
 	calculateClimate,
 	calculateTemperature,
 	getPrevailingWind,
+	RIVER_MOISTURE_BONUS,
 } from "../src/utility/planet/climate.js";
+import { calculateHydrology } from "../src/utility/planet/hydrology.js";
 
 const MAX_ELEVATION = 0.45;
 
@@ -120,4 +123,75 @@ test("climate does not depend on cell order and noise only nudges moisture", () 
 		assert.ok(noisy.moisture[id] < climate.moisture[id]);
 		assert.ok(noisy.moisture[id] >= climate.moisture[id] - 0.25 - 1e-12);
 	}
+});
+
+// A row of cells with elevations and the drainage that calculateHydrology finds for them (cells in waterIds are below sea level).
+function createDrainage(elevations, waterIds, options) {
+	const cells = elevations.map((elevation, id) => ({
+		id,
+		elevation,
+		biome: waterIds.includes(id) ? "Water" : "Grasslands",
+		neighbors: [id - 1, id + 1].filter((neighborId) => neighborId >= 0 && neighborId < elevations.length),
+	}));
+	const hydrology = calculateHydrology(cells, options);
+	for (const cell of cells) {
+		cell.hasRiver = hydrology.hasRiver[cell.id];
+		cell.lakeId = hydrology.lakeOfCell[cell.id];
+	}
+	return cells;
+}
+
+test("river cells get the river bonus, land next to a river gets half of it, and other cells get none", () => {
+	// Cells 1 to 7 drain at least 3 land cells and are rivers; cell 8 is next to river 7, and cell 9 is not.
+	const cells = createDrainage([-0.2, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9], [0]);
+	assert.deepEqual(cells.map((cell) => cell.hasRiver), [false, true, true, true, true, true, true, true, false, false]);
+
+	const moisture = addRiverMoisture(cells, [0.3, ...Array(9).fill(0.5)]);
+	assert.equal(RIVER_MOISTURE_BONUS, 0.1);
+	assert.deepEqual(moisture.slice(1, 8).map((value) => value.toFixed(12)), Array(7).fill("0.600000000000"));
+	assert.equal(moisture[8], 0.5 + RIVER_MOISTURE_BONUS / 2);
+	assert.equal(moisture[9], 0.5);
+	assert.equal(moisture[0], 0.3);
+});
+
+test("the river bonus is clamped to 1, leaves its input alone, and takes the bonus as a parameter", () => {
+	const cells = createDrainage([-0.2, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9], [0]);
+	const dry = [1, ...Array(9).fill(0.97)];
+	const copy = [...dry];
+	const moisture = addRiverMoisture(cells, dry);
+
+	assert.deepEqual(dry, copy);
+	assert.deepEqual(moisture, [1, 1, 1, 1, 1, 1, 1, 1, 1, 0.97]);
+	assert.deepEqual(addRiverMoisture(cells, copy, 0), copy);
+	assert.equal(addRiverMoisture(cells, [1, ...Array(9).fill(0.2)], 0.3)[8], 0.2 + 0.15);
+});
+
+test("lake and water cells next to a river get no bonus and are not banks", () => {
+	// The pit at cell 3 is a lake that the river runs into and out of; cells 2 and 4 are rivers beside it.
+	const cells = createDrainage([-0.2, 0.1, 0.3, 0.05, 0.4, 0.5, 0.6, 0.7], [0], { minLakeCells: 1 });
+	assert.deepEqual(cells.map((cell) => cell.hasRiver), [false, true, true, false, true, true, false, false]);
+	assert.equal(cells[3].lakeId, 0);
+
+	// Water and lake start well below 1, so a bonus on them would show instead of being clamped away.
+	const moisture = addRiverMoisture(cells, [0.3, 0.4, 0.4, 0.3, 0.4, 0.4, 0.4, 0.4]);
+	assert.equal(moisture[0], 0.3);
+	assert.equal(moisture[3], 0.3);
+	assert.deepEqual([moisture[1], moisture[2], moisture[4], moisture[5]].map((value) => value.toFixed(12)), Array(4).fill("0.500000000000"));
+	assert.equal(moisture[6], 0.4 + RIVER_MOISTURE_BONUS / 2);
+	assert.equal(moisture[7], 0.4);
+	// A land cell whose only wet neighbor is a lake or water is not a bank.
+	const shore = createDrainage([-0.2, 0.1, 0.2], [0]);
+	assert.deepEqual(addRiverMoisture(shore, [0.3, 0.4, 0.4]), [0.3, 0.4, 0.4]);
+});
+
+test("the river bonus is deterministic and does not depend on the order of the cells", () => {
+	const cells = createDrainage([-0.2, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9], [0]);
+	const base = [1, 0.31, 0.42, 0.53, 0.64, 0.75, 0.86, 0.17, 0.28, 0.39];
+	assert.deepEqual(addRiverMoisture(cells, base), addRiverMoisture(cells, base));
+
+	// The same row with its ids reversed.
+	const last = cells.length - 1;
+	const reversed = cells.map((cell) => ({ ...cell, id: last - cell.id, neighbors: cell.neighbors.map((id) => last - id) })).reverse();
+	const expected = addRiverMoisture(cells, base);
+	assert.deepEqual(addRiverMoisture(reversed, [...base].reverse()), [...expected].reverse());
 });

@@ -5,12 +5,13 @@ import { createSimulation } from "../src/utility/ecology/simulation.js";
 import { extractSimulationInput } from "../src/utility/ecology/simulationInput.js";
 import { createGlobeMap } from "../src/utility/planet/createGlobeMap.js";
 
-// Pinned from the 04d7621 simulation tree (`git archive 04d7621`) run on the lake world, never from the code under test (`node scripts/pinned-run-values.mjs`); regenerate the same way if a Node upgrade moves Math.exp/log/cos.
+// Pinned from the 04d7621 simulation tree (`git archive 04d7621`) run on the current world, never from the code under test (`node scripts/pinned-run-values.mjs`); regenerate the same way if a Node upgrade moves Math.exp/log/cos.
+// With the river moisture (UNI-30) it changed from sha256 207e6af2..., 72324 births (the world of the lakes, pinned the same way).
 // Before the lakes (UNI-30) it was pinned from e205227: sha256 b7202341e7a3e1ee069e95122d1a8e10e1d852d280b07d7b8e41ddf34959993c, 72234 births. Re-pinned again for the pit rule and for ocean-like seas.
 const PINNED = {
-	sha256: "207e6af24668d333cbf342e0990fe6e96f41fd859032e72b0494c2f2ac327b82",
-	births: 72324,
-	deaths: { starvation: 68, oldAge: 351, mortality: 59502 },
+	sha256: "c0f8981bb166d8418ece65f5f5e6d6f9486a2761e513cbdd6f36e986e67207de",
+	births: 73160,
+	deaths: { starvation: 79, oldAge: 352, mortality: 59991 },
 };
 
 // Floats are rounded to 1e-9 so the pin survives last-bit differences; integer cell arrays (counts, regions) are hashed exactly.

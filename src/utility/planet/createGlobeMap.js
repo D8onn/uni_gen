@@ -1,7 +1,7 @@
 import { IcosahedronGeometry, Vector3 } from "three";
 import { SimplexNoise } from "three/examples/jsm/math/SimplexNoise.js";
 import { BIOMES, classifyBiome, refineBiomes, SEA_LEVEL } from "./biomes.js";
-import { calculateClimate } from "./climate.js";
+import { addRiverMoisture, calculateClimate } from "./climate.js";
 import { calculateHydrology } from "./hydrology.js";
 import { createMinHeap } from "./minHeap.js";
 import { createSeededRandom } from "./seededRandom.js";
@@ -227,9 +227,11 @@ export function createGlobeMap({
 		moistureNoise: ({ center }) =>
 			simplex.noise3d(center.x * 6.4 + 11.3, center.y * 6.4 - 7.1, center.z * 6.4 + 3.8),
 	});
+	// Rivers are known before the biomes, so they wet their own cells and the banks (the air's humidity is unchanged).
+	const moisture = addRiverMoisture(cells, climate.moisture);
 	for (const cell of cells) {
 		cell.temperature = climate.temperature[cell.id];
-		cell.moisture = climate.moisture[cell.id];
+		cell.moisture = moisture[cell.id];
 	}
 	const primaryBiomes = cells.map((cell) => {
 		const coastal = cell.neighbors.some((neighborId) => cells[neighborId].biome === "Water");
