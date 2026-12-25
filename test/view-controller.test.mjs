@@ -31,14 +31,18 @@ function createHarness() {
 		clock,
 		infos,
 		controller,
-		snapshot(tick, organisms, params, running = false) {
+		snapshot(tick, organisms, params, running = false, consumers = 0) {
 			const count = new Uint32Array(world.cells.length);
 			for (let index = 0; index < organisms; index++) count[land[index % land.length].id] += 1;
+			const consumerCount = new Int32Array(world.cells.length);
+			for (let index = 0; index < consumers; index++) consumerCount[land.at(-1 - (index % land.length)).id] += 1;
 			listener({
 				type: "snapshot",
 				params,
 				running,
 				summary: { tick, count: organisms },
+				species: [{ count: organisms }, { count: consumers }],
+				consumerCells: { count: consumerCount },
 				maxPerCell: 50,
 				conditions: { temperature: new Float32Array(world.cells.length).fill(0.5), light: new Float32Array(world.cells.length).fill(0.5) },
 				cells: {
@@ -57,8 +61,8 @@ const omitGroups = ({ groups, ...info }) => info;
 
 test("the controller marks each snapshot with one marker per 100 organisms, or per 1000 from 10,000", () => {
 	const { snapshot, calls } = createHarness();
-	assert.deepEqual(omitGroups(snapshot(0, 300)), { unit: 100, shown: 3, organisms: 300 });
-	assert.deepEqual(omitGroups(snapshot(1, 12000)), { unit: 1000, shown: 12, organisms: 12000 });
+	assert.deepEqual(omitGroups(snapshot(0, 300)), { species: "producer", unit: 100, shown: 3, organisms: 300 });
+	assert.deepEqual(omitGroups(snapshot(1, 12000)), { species: "producer", unit: 1000, shown: 12, organisms: 12000 });
 	assert.equal(calls.markers.at(-1).unit, 1000);
 	assert.equal(calls.markers.at(-1).markers.length, 12);
 });
@@ -77,14 +81,14 @@ test("a run that restarts at tick 0 does not inherit the previous run's marker s
 	assert.equal(snapshot(40, 12000).unit, 1000);
 	assert.equal(snapshot(41, 9500).unit, 1000);
 	// Reset or Apply: back to tick 0 with 9,500 organisms, which a fresh page would show as small markers.
-	assert.deepEqual(omitGroups(snapshot(0, 9500)), { unit: 100, shown: 95, organisms: 9500 });
+	assert.deepEqual(omitGroups(snapshot(0, 9500)), { species: "producer", unit: 100, shown: 95, organisms: 9500 });
 	assert.equal(snapshot(0, 9500).unit, 100, "repeated snapshots at tick 0 agree");
 	assert.equal(snapshot(1, 9500).unit, 100);
 });
 
 test("an empty population has no markers", () => {
 	const { snapshot, calls } = createHarness();
-	assert.deepEqual(omitGroups(snapshot(0, 0)), { unit: 100, shown: 0, organisms: 0 });
+	assert.deepEqual(omitGroups(snapshot(0, 0)), { species: "producer", unit: 100, shown: 0, organisms: 0 });
 	assert.deepEqual(calls.markers.at(-1).markers, []);
 });
 
@@ -184,10 +188,43 @@ test("at a high speed the sun stops turning and holds midday at the season's dec
 test("the hover data is the latest snapshot's counts and seasonal conditions with the world's moisture, and the groups reach the marker listeners", () => {
 	const { snapshot, controller, infos } = createHarness();
 	const cell = land[0].id;
-	assert.equal(controller.hoverData(cell).organisms, null, "no snapshot yet");
+	assert.equal(controller.hoverData(cell).producers, null, "no snapshot yet");
 	assert.equal(typeof controller.hoverData(cell).temperature, "number");
 	snapshot(0, land.length);
-	assert.deepEqual(controller.hoverData(cell), { organisms: 1, temperature: 0.5, moisture: world.cells[cell].moisture, light: 0.5 });
-	assert.equal(controller.hoverData(world.cells.find((other) => other.biome === "Water").id).organisms, 0);
+	assert.deepEqual(controller.hoverData(cell), { producers: 1, consumers: 0, temperature: 0.5, moisture: world.cells[cell].moisture, light: 0.5 });
+	assert.equal(controller.hoverData(world.cells.find((other) => other.biome === "Water").id).producers, 0);
 	assert.equal(infos.at(-1).groups.length, infos.at(-1).shown);
+});
+
+test("picking consumers moves the density view and the markers to the consumers, and back", () => {
+	const { snapshot, calls, controller, infos } = createHarness();
+	controller.select("density");
+	snapshot(0, 12000, undefined, false, 40);
+	const producerColors = calls.lastColors;
+	const producerMarkers = calls.markers.at(-1).markers;
+
+	const legend = controller.setSpecies("consumer");
+	assert.equal(legend.title, "Organism density");
+	assert.deepEqual(omitGroups(infos.at(-1)), { species: "consumer", unit: 100, shown: 1, organisms: 40 }, "the consumers' own marker size");
+	assert.notDeepEqual(calls.lastColors, producerColors);
+	const consumerCells = new Set(infos.at(-1).groups.flatMap(({ cells }) => cells));
+	assert.ok(consumerCells.has(land.at(-1).id) && !consumerCells.has(land[100].id), "the markers stand on the consumers' cells");
+
+	assert.equal(snapshot(1, 12000, undefined, false, 30).organisms, 30, "later snapshots keep the chosen species");
+	controller.setSpecies("producer");
+	assert.equal(infos.at(-1).organisms, 12000);
+	assert.deepEqual(calls.lastColors, producerColors);
+	assert.deepEqual(calls.markers.at(-1).markers, producerMarkers);
+});
+
+test("a trait view is blank for consumers, which have no traits, and says so", () => {
+	const { snapshot, calls, controller } = createHarness();
+	snapshot(0, 100, undefined, false, 40);
+	controller.setSpecies("consumer");
+	for (const view of ["temperatureOptimum", "moistureOptimum"]) {
+		assert.match(controller.select(view).note, /no inherited traits/);
+		assert.equal(new Set(Array.from({ length: world.cells.length }, (_, id) => calls.lastColors.slice(id * 3, id * 3 + 3).join())).size, 1);
+	}
+	controller.select("density");
+	assert.equal(controller.setSpecies("producer").note, undefined);
 });

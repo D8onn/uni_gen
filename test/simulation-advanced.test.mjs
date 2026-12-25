@@ -40,7 +40,7 @@ function runTicks(params, ticks) {
 const nonDefault = (setting) => (setting.name === "consumerOffspring" ? 0.25 : ({ count: 7, fraction: 0.37, degrees: 23.4 })[setting.kind] ?? 3.5);
 
 test("advanced settings parse from the URL and round-trip through the canonical query string", () => {
-	assert.equal(ADVANCED_SETTINGS.length, 20);
+	assert.equal(ADVANCED_SETTINGS.length, 22);
 	for (const setting of ADVANCED_SETTINGS) {
 		const value = nonDefault(setting);
 		const parsed = parseSimulationParams(`?${QUERY}&${setting.name}=${value}`);
@@ -86,6 +86,8 @@ test("defaults come from the species preset and the habitat rates", () => {
 		consumerReproduction: 1,
 		consumerOffspring: 0.5,
 		consumerMaxAge: 300,
+		consumerMove: 0.05,
+		consumerMoveCost: 0.02,
 		waterRegeneration: 0.1,
 		waterSpread: 0.3,
 		nutrientRegeneration: 0.02,
@@ -303,6 +305,8 @@ test("limit kinds are pinned by literal values", () => {
 		consumerReproduction: "nonNegative",
 		consumerOffspring: "nonNegative",
 		consumerMaxAge: "count",
+		consumerMove: "fraction",
+		consumerMoveCost: "nonNegative",
 		waterRegeneration: "fraction",
 		waterSpread: "fraction",
 		nutrientRegeneration: "fraction",
@@ -330,6 +334,8 @@ test("limit kinds are pinned by literal values", () => {
 		reproductionEnergy: "nonNegative",
 		offspringEnergy: "nonNegative",
 		maxAge: "count",
+		moveChance: "fraction",
+		moveCost: "nonNegative",
 	});
 	const libraryAccepts = (overrides) => {
 		try {
@@ -366,6 +372,8 @@ test("a species change keeps species-independent values", () => {
 		consumerReproduction: "1",
 		consumerOffspring: "0.5",
 		consumerMaxAge: "300",
+		consumerMove: "0.05",
+		consumerMoveCost: "0.02",
 		waterRegeneration: "0.1",
 		waterSpread: "0.5",
 		nutrientRegeneration: "0.02",

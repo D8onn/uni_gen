@@ -56,7 +56,7 @@ export function createSimulation() {
 		// `spent` marks a stop condition that has fired; `stopped` is why the last step stopped, or null.
 		const regions = getDispersalRegions(population, habitat); // regions never change once the world is fixed
 		const history = createHistory();
-		recordSample(history, population, regions.regionOfCell, consumerPopulation.organisms.length);
+		recordSample(history, population, regions.regionOfCell, consumerPopulation);
 		return { params, effective, habitat, community, population, consumerPopulation, regions, history, extinctTick: null, spent: false, stopped: null };
 	}
 
@@ -96,7 +96,7 @@ export function createSimulation() {
 				const armed = !current.spent && stop !== "none";
 				const before = armed && stopHolds(stop, params.stopAt, progress(current));
 				stepCommunity(community, habitat, 1);
-				if (population.tick % HISTORY_INTERVAL === 0) recordSample(history, population, regions.regionOfCell, consumerPopulation.organisms.length);
+				if (population.tick % HISTORY_INTERVAL === 0) recordSample(history, population, regions.regionOfCell, consumerPopulation);
 				if (current.extinctTick === null && params.founders > 0 && population.organisms.length === 0) current.extinctTick = population.tick;
 				if (armed && !before && stopHolds(stop, params.stopAt, progress(current))) {
 					current.spent = true;
@@ -151,11 +151,18 @@ export function createSimulation() {
 		historySince(start = 0) {
 			return historyIncrement(requireState().history, start);
 		},
+		// The consumers in a cell, as copies `{ id, cellId, energy, age, parentId }`; `inspectCell` lists the producers.
+		inspectConsumers(cellId) {
+			const { consumerPopulation } = requireState();
+			return consumerPopulation.organisms.filter((organism) => organism.cellId === cellId).map((organism) => ({ ...organism }));
+		},
 		// Plain data safe to post to the main thread; `cells` holds one entry per cell id and is a fresh copy each call.
-		// `summary`, `groups` and `cells` describe the producers only; `species` has one entry per species in population order, `{ kind, count, occupiedCells, lastTick, totals }` plus `totalBiomass` (producer) or `totalEnergy` (consumer).
+		// `summary`, `groups` and `cells` describe the producers only; `consumerCells.count` is the consumers in each cell; `species` has one entry per species in population order, `{ kind, count, occupiedCells, lastTick, totals }` plus `totalBiomass` (producer) or `totalEnergy` (consumer).
 		snapshot() {
 			const { params, habitat, community, population, consumerPopulation, regions, stopped, extinctTick } = requireState();
 			const { summary, occupied, divergence, counts, traitMeans } = scanPopulation(population, regions.regionOfCell);
+			const consumerCounts = new Int32Array(regions.regionOfCell.length);
+			for (const { cellId } of consumerPopulation.organisms) consumerCounts[cellId] += 1;
 			return {
 				params: { ...params },
 				stopped: stopped && { ...stopped },
@@ -176,6 +183,8 @@ export function createSimulation() {
 					...traitMeans,
 					region: Int32Array.from(regions.regionOfCell),
 				},
+				// Kept apart from `cells`, whose arrays are all the producers'.
+				consumerCells: { count: consumerCounts },
 			};
 		},
 	};

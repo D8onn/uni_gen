@@ -11,7 +11,7 @@ const PANEL_STYLE = `
 	border: 1px solid #2c4258; border-radius: 6px; display: none;
 `;
 const ROW_STYLE = "display: flex; justify-content: space-between;";
-const COLUMN_LABELS = { biomass: "mass", temperatureOptimum: "temp", moistureOptimum: "moist" };
+const COLUMN_LABELS = { biomass: "mass", energy: "energy", temperatureOptimum: "temp", moistureOptimum: "moist" };
 
 const TABLE_STYLE = "width: 100%; margin-top: 4px; border-collapse: collapse; table-layout: fixed;";
 const HEADER_STYLE = "text-align: right; font-weight: normal; opacity: 0.7;";
@@ -35,6 +35,7 @@ function element(tag, { style, text, ...properties } = {}, children = []) {
 export function createCellInspector({ planet, client, views }) {
 	const inspection = createInspection({ planet, client });
 	let group = null; // the selected marker's group, instead of a cell
+	let markerSpecies = "producer"; // whose markers are on the globe
 	const title = element("strong");
 	const close = element("button", { type: "button", text: "Close", style: "font: inherit; cursor: pointer;" });
 	const glyph = element("span");
@@ -42,12 +43,17 @@ export function createCellInspector({ planet, client, views }) {
 	const toggle = element("button", { type: "button", style: "font: inherit; cursor: pointer;" }, [glyph]);
 	toggle.setAttribute("aria-label", "Inspector details");
 	const details = element("div");
-	const organismCount = element("div", { style: "margin-top: 8px;" });
-	const traitRows = element("div");
-	const header = element("tr");
-	const list = element("tbody");
-	const table = element("table", { style: TABLE_STYLE }, [element("thead", {}, [header]), list]);
-	const body = element("div", { style: "margin-top: 8px;" }, [details, organismCount, traitRows, table]);
+	// One block per species: its count, trait means, and organisms.
+	function createSpeciesSection() {
+		const count = element("div", { style: "margin-top: 8px;" });
+		const traitRows = element("div");
+		const header = element("tr");
+		const list = element("tbody");
+		const table = element("table", { style: TABLE_STYLE }, [element("thead", {}, [header]), list]);
+		return { node: element("div", {}, [count, traitRows, table]), count, traitRows, header, list, table };
+	}
+	const sections = [createSpeciesSection(), createSpeciesSection()]; // producers, then consumers, as `describeCell` lists them
+	const body = element("div", { style: "margin-top: 8px;" }, [details, ...sections.map(({ node }) => node)]);
 	const panel = element("section", { style: PANEL_STYLE }, [
 		element("div", { style: ROW_STYLE }, [title, element("div", { style: "display: flex; gap: 6px;" }, [toggle, close])]),
 		body,
@@ -85,7 +91,7 @@ export function createCellInspector({ planet, client, views }) {
 		planet.setGroupCells(next.cells);
 		panel.style.display = "block";
 		dropSelectionIn(panel);
-		showDescription(describeGroup(next, planet.world));
+		showDescription(describeGroup(next, planet.world, markerSpecies));
 	}
 
 	function clearAll() {
@@ -100,29 +106,33 @@ export function createCellInspector({ planet, client, views }) {
 	function showDescription(description) {
 		setText(title, description.title);
 		syncChildren(details, description.rows, { key: ([label]) => label, create: newRow, update: showRow });
-		const organisms = description.organisms;
-		organismCount.style.display = organisms === null ? "none" : "";
-		const traits = organisms?.traits ?? null;
+		sections.forEach((section, index) => showSpecies(section, description.species?.[index] ?? null));
+	}
+
+	function showSpecies({ node, count, traitRows, header, list, table }, species) {
+		node.style.display = species === null ? "none" : "";
+		if (species === null) return;
+		const { traits } = species;
 		traitRows.style.display = traits === null ? "none" : "";
-		table.style.display = organisms === null || organisms.list.length === 0 ? "none" : "";
-		if (organisms === null) return;
-		setText(organismCount, `Organisms: ${organisms.count}`);
+		table.style.display = species.list.length === 0 ? "none" : "";
+		setText(count, `${species.label}: ${species.count}`);
 		const names = traits === null ? [] : Object.keys(traits);
 		syncChildren(traitRows, names, {
 			key: (name) => name,
 			create: newRow,
 			update: (row, name) => showRow(row, [name, `${traits[name].mean.toFixed(2)} \u00b1 ${traits[name].sd.toFixed(2)}`]),
 		});
-		syncChildren(header, ["id", "age", "biomass", ...names], {
+		const columns = species.id === "consumer" ? ["id", "age", "energy"] : ["id", "age", "biomass", ...names];
+		syncChildren(header, columns, {
 			key: (name) => name,
 			create: () => element("th", { style: HEADER_STYLE }),
 			update: (cell, name) => setText(cell, COLUMN_LABELS[name] ?? name),
 		});
-		syncChildren(list, organisms.list, {
+		syncChildren(list, species.list, {
 			key: ({ id }) => id,
 			create: () => element("tr"),
 			update(row, organism) {
-				const values = [organism.id, organism.age, organism.biomass.toFixed(2), ...names.map((name) => organism[name].toFixed(2))];
+				const values = columns.map((name) => (name === "id" || name === "age" ? organism[name] : organism[name].toFixed(2)));
 				syncChildren(row, values, {
 					key: (_, index) => index,
 					create: () => element("td", { style: "text-align: right;" }),
@@ -143,13 +153,16 @@ export function createCellInspector({ planet, client, views }) {
 	client.subscribe((message) => {
 		if (inspection.accepts(message)) render(message);
 	});
-	views.onMarkers(({ groups }) => {
+	views.onMarkers(({ species, groups }) => {
+		const switched = species !== markerSpecies;
+		markerSpecies = species;
 		if (group === null) return;
+		if (switched) return clearGroup(); // the other species's markers do not continue this one
 		const next = followGroup(group, groups);
 		if (next === null) return clearGroup();
 		group = next;
 		planet.setGroupCells(next.cells);
-		showDescription(describeGroup(next, planet.world));
+		showDescription(describeGroup(next, planet.world, markerSpecies));
 	});
 	return panel;
 }

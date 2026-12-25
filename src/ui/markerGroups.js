@@ -1,19 +1,22 @@
 // What a marker's group looks like in the inspector, and how a selected group follows its marker, without touching the page.
 
+const NOUNS = { producer: ["producer", "producers", "Producers"], consumer: ["consumer", "consumers", "Consumers"] };
+
 /**
- * `group` is a marker's `{ cellId, organisms, cells }` (see `placeMarkers`) and `world` the world.
- * Returns what the inspector shows as `{ title, rows: [[label, value]], organisms: null }`.
+ * `group` is a marker's `{ cellId, organisms, cells }` (see `placeMarkers`), `world` the world, and `species` whose marker it is.
+ * Returns what the inspector shows as `{ title, rows: [[label, value]], species: null }`.
  */
-export function describeGroup(group, world) {
+export function describeGroup(group, world, species = "producer") {
 	const anchor = world.cells[group.cellId];
+	const [one, many, label] = NOUNS[species];
 	return {
-		title: `Marker: ${group.organisms} ${group.organisms === 1 ? "organism" : "organisms"}`,
+		title: `Marker: ${group.organisms} ${group.organisms === 1 ? one : many}`,
 		rows: [
-			["Organisms", String(group.organisms)],
+			[label, String(group.organisms)],
 			["Patch", `${group.cells.length} ${group.cells.length === 1 ? "cell" : "cells"}`],
 			["Marker on", `Cell ${anchor.id}: ${anchor.biome}`],
 		],
-		organisms: null,
+		species: null,
 	};
 }
 

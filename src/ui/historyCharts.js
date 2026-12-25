@@ -17,15 +17,16 @@ export const CSV_FILENAME = "uni-gen-run-history.csv";
 const CHARTS = [
 	{ title: "Producers", series: [{ column: "count", label: "count", color: TEXT_COLOR }] },
 	{ title: "Consumers", hideUntilUsed: true, series: [{ column: "consumers", label: "count", color: CONSUMER_COLOR }] },
+	{ title: "Consumer mean energy", hideUntilUsed: true, series: [{ column: "consumerEnergy", label: "energy", color: CONSUMER_COLOR }] },
 	{
-		title: "Mean traits",
+		title: "Producer traits",
 		series: [
 			{ column: "temperatureOptimum", label: "temp", color: TEMPERATURE_COLOR },
 			{ column: "moistureOptimum", label: "moist", color: MOISTURE_COLOR },
 		],
 	},
 	{
-		title: "Divergence",
+		title: "Producer divergence",
 		floor: true,
 		series: [
 			{ column: "temperatureDivergence", label: "T", color: TEMPERATURE_COLOR },

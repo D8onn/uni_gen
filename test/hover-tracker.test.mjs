@@ -112,19 +112,20 @@ const world = createGlobeMap({ poleToPoleCells: 20, seed: 3, radius: 10 });
 
 test("the tooltip names the cell and its biome, its organisms and its conditions", () => {
 	const cell = world.cells[5];
-	const { title, rows } = describeHover(cell, { organisms: 12, temperature: 0.456, moisture: 0.5, light: 1 });
+	const { title, rows } = describeHover(cell, { producers: 12, consumers: 3, temperature: 0.456, moisture: 0.5, light: 1 });
 	assert.equal(title, `Cell 5: ${cell.biome}`);
-	assert.deepEqual(rows, [["Organisms", "12"], ["Temperature", "0.46"], ["Moisture", "0.50"], ["Light", "1.00"]]);
-	assert.deepEqual(describeHover(cell, { organisms: null, temperature: 0, moisture: 0, light: 0 }).rows[0], ["Organisms", "-"]);
-	assert.deepEqual(describeHover(cell, { organisms: 0, temperature: 0, moisture: 0, light: 0 }).rows[0], ["Organisms", "0"]);
+	assert.deepEqual(rows, [["Producers", "12"], ["Consumers", "3"], ["Temperature", "0.46"], ["Moisture", "0.50"], ["Light", "1.00"]]);
+	assert.deepEqual(describeHover(cell, { producers: null, consumers: null, temperature: 0, moisture: 0, light: 0 }).rows[1], ["Consumers", "-"]);
+	assert.deepEqual(describeHover(cell, { producers: 0, consumers: 0, temperature: 0, moisture: 0, light: 0 }).rows[0], ["Producers", "0"]);
 });
 
 test("a marker's group is described by its organisms, its patch and the cell it stands on", () => {
 	const group = { cellId: 4, organisms: 100, cells: [3, 4, 9] };
 	const description = describeGroup(group, world);
-	assert.equal(description.title, "Marker: 100 organisms");
-	assert.deepEqual(description.rows, [["Organisms", "100"], ["Patch", "3 cells"], ["Marker on", `Cell 4: ${world.cells[4].biome}`]]);
-	assert.equal(description.organisms, null);
+	assert.equal(description.title, "Marker: 100 producers");
+	assert.deepEqual(description.rows, [["Producers", "100"], ["Patch", "3 cells"], ["Marker on", `Cell 4: ${world.cells[4].biome}`]]);
+	assert.equal(description.species, null);
+	assert.equal(describeGroup({ cellId: 4, organisms: 1, cells: [4] }, world, "consumer").title, "Marker: 1 consumer");
 	assert.equal(describeGroup({ cellId: 4, organisms: 1, cells: [4] }, world).rows[1][1], "1 cell");
 });
 

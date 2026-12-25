@@ -8,7 +8,7 @@ import { createDisclosure, createHelpDisclosure } from "./helpDisclosure.js";
 import { installShortcuts, MAX_VIEW_KEYS } from "./shortcuts.js";
 import { createStartAreaControl } from "./startAreaControl.js";
 import { LIMIT_KINDS } from "../utility/ecology/habitat.js";
-import { getViewLegend } from "../utility/planet/cellViews.js";
+import { getViewLegend, SPECIES } from "../utility/planet/cellViews.js";
 import { needsStopAt, validateStopCondition } from "../utility/ecology/stopCondition.js";
 import {
 	ADVANCED_SETTINGS,
@@ -56,7 +56,7 @@ function sum(values) {
 
 /**
  * Adds the panel to the page. `params` are the settings the simulation was started with, and `views`
- * is a view controller (`list` of views; `select(id)` applies one and returns its legend; `setShowEmptyLand` sets the region view's option; the organism markers
+ * is a view controller (`list` of views; `select(id)` applies one and returns its legend; `setSpecies` picks whose organisms they and the markers show and returns the legend; `setShowEmptyLand` sets the region view's option; the organism markers
  * can be shown or hidden, and their size is reported through `onMarkers`).
  * `planet` is the globe, where the start area is drawn (see `createStartAreaControl`); the drawn area is a draft until Apply, which writes it to the URL as `start`, and Reset or a rejected Apply put the applied area back.
  * Space, `.`, R and the number keys 1 to 9 play or pause, step, reset and switch views (see `shortcutFor`), and the panel collapses to its header (it starts collapsed on a small screen, see `makeCollapsible`).
@@ -99,7 +99,7 @@ export function createSimulationPanel({ client, params, planet, views }) {
 			element("label", { style: FIELD_STYLE }, [element("span", { text: label }), advancedInputs[name]])
 		),
 	];
-	const advanced = createDisclosure({ summary: "Advanced", children: [...advancedGroup("species", "Species"), ...advancedGroup("consumer", "Consumers"), ...advancedGroup("habitat", "Habitat"), ...advancedGroup("season", "Season")] });
+	const advanced = createDisclosure({ summary: "Advanced", children: [...advancedGroup("species", "Producers"), ...advancedGroup("consumer", "Consumers"), ...advancedGroup("habitat", "Habitat"), ...advancedGroup("season", "Season")] });
 
 	const stopSelect = element(
 		"select",
@@ -137,6 +137,7 @@ export function createSimulationPanel({ client, params, planet, views }) {
 	const historyCharts = createHistoryCharts();
 
 	const viewSelect = element("select", { style: INPUT_STYLE }, views.list.map(({ id, label }) => element("option", { value: id, text: label })));
+	const speciesSelect = element("select", { style: INPUT_STYLE }, SPECIES.map(({ id, label }) => element("option", { value: id, text: label })));
 	const legend = element("div", { style: "min-height: 36px; margin-bottom: 8px;" });
 
 	function showLegend(viewLegend) {
@@ -176,6 +177,7 @@ export function createSimulationPanel({ client, params, planet, views }) {
 		showViewHelp(viewSelect.value);
 	}
 	viewSelect.addEventListener("change", showView);
+	speciesSelect.addEventListener("change", () => showLegend(views.setSpecies(speciesSelect.value)));
 
 	const markerToggle = element("input", { type: "checkbox", checked: true });
 	const markerNote = element("span", { style: "opacity: 0.8;" });
@@ -207,6 +209,7 @@ export function createSimulationPanel({ client, params, planet, views }) {
 	const toggle = element("button", { type: "button", style: TOGGLE_STYLE }, [glyph, element("strong", { text: "Simulation" })]);
 	const body = element("div", {}, [
 		element("label", { style: FIELD_STYLE }, [element("span", { text: "View" }), viewSelect]),
+		element("label", { style: FIELD_STYLE }, [element("span", { text: "Species" }), speciesSelect]),
 		legend,
 		viewHelp.node,
 		emptyLandRow,
