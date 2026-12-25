@@ -122,6 +122,8 @@ export function addRiverMoisture(cells, moisture, bonus = RIVER_MOISTURE_BONUS) 
 		const cell = cells[id];
 		if (!isLand(cell)) return value;
 		if (cell.hasRiver) return clamp(value + bonus, 0, 1);
+		// Hydrology gives `hasRiver` to land cells only, so on a generated world the neighbor's `isLand` check never changes the result.
+		// It stays because this function takes any cells and promises that only a land river makes a bank.
 		const onBank = cell.neighbors.some((neighborId) => cells[neighborId].hasRiver && isLand(cells[neighborId]));
 		return onBank ? clamp(value + bonus / 2, 0, 1) : value;
 	});

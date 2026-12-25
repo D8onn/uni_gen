@@ -100,7 +100,7 @@ try {
 
 	console.log(`WG-11 hashes (test/population-dispersal.test.mjs, 12 cells, seed 3), module at ${wg11Ref}:`);
 	const { createHabitat } = await importTree(wg11Ref, "ecology/habitat.js");
-	const population = await import(pathToFileURL(join(workDirs[1], "src/utility/ecology/population.js")));
+	const population = await import(pathToFileURL(join(workDirs.at(-1), "src/utility/ecology/population.js"))); // the tree just extracted for wg11Ref
 	for (const [name, species] of [["default", {}], ["evolving", population.EVOLVING_PRODUCER]]) {
 		const globe = world(12, 3);
 		const habitat = createHabitat(globe);
